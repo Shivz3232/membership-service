@@ -1,0 +1,41 @@
+#include "../peers/peers.h"
+
+#ifndef CONFIG_H
+#define CONFIG_H
+
+typedef struct {
+  char* name;
+  char* network;
+  char* inputHostname;
+  double startDelay;
+  double crashDelay;
+  int leaderCrash;
+
+  char* cEnv;
+  int processId;
+  char* hostName;
+  char* port;
+  int backlog;
+  int channelSize;
+  int maxRetries;
+  int backoffDuration;
+
+  int numPeers; // NOTE: THIS COUNT INCLUDES SELF
+  Peer** peers;
+  int inboundConnections;
+  int outboundConnections;
+
+  char* hostsFilePath;
+  int maxPeers;
+  int maxPeerNameSize;
+
+  int packetHeaderSize;
+  int maxMessageSize;
+  int maxPacketSize;
+} Context;
+
+extern Context* ctx;
+
+void* initializeEnvVariables();
+
+#endif
