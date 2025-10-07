@@ -1,6 +1,16 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+#include <netdb.h>
+
+#include <pthread.h>
+
 #include "logger/logger.h"
 #include "utils/utils.h"
 #include "config/config.h"
+#include "peers/peers.h"
 
 int main(int argc, char const* argv[]) {
   info("Process started\n");
@@ -13,6 +23,76 @@ int main(int argc, char const* argv[]) {
   debug("Parsing CLI arguments.\n");
   parseArgs(argc, (char* const*)argv);
   debug("Successfully parsed CLI arguments.\n");
+  debug("============================================\n\n\n\n");
+
+  debug("============================================\n");
+  debug("Parsing hosts file.\n");
+  parseHostsfile();
+  debug("Successfully parsed hosts file.\n");
+  debug("============================================\n\n\n\n");
+
+  if (ctx->numPeers == 0) {
+    info("Hostsfile empty, no peers found.\n");
+    return 0;
+  }
+
+  struct addrinfo hints, *addrInfo;
+
+  memset(&hints, 0, sizeof hints);
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  hints.ai_flags = AI_PASSIVE;
+
+  if (getaddrinfo(NULL, ctx->port, &hints, &addrInfo) < 0) {
+    perror("getaddrinfo");
+    exit(EXIT_FAILURE);
+  }
+
+  debug("============================================\n");
+  debug("Creating self socket.\n");
+  if (bindToBest(addrInfo) < 0) {
+    perror("bindToBest");
+    exit(1);
+  }
+  debug("Self socket created successfully\n");
+  debug("============================================\n\n\n\n");
+
+  debug("============================================\n");
+  debug("Trying to listen.\n");
+  if (listen(ctx->socketFd, ctx->backlog) < 0) {
+    perror("listen");
+    exit(EXIT_FAILURE);
+  }
+  debug("Listening successfully\n");
+  debug("============================================\n\n\n\n");
+
+  debug("============================================\n");
+  pthread_t outboundConnectionsEstablishmentThread;
+  pthread_create(&outboundConnectionsEstablishmentThread, NULL, dialPeers, NULL);
+  pthread_detach(outboundConnectionsEstablishmentThread);
+  debug("Successfully started thread to establish outbound connections\n");
+  debug("============================================\n\n\n\n");
+
+  debug("============================================\n");
+  pthread_t inboundConnectionsEstablishmentThread;
+  pthread_create(&inboundConnectionsEstablishmentThread, NULL, acceptConnections, NULL);
+  pthread_detach(inboundConnectionsEstablishmentThread);
+  debug("Successfully started thread to establish inbound connections\n");
+  debug("============================================\n\n\n\n");
+
+  while (ctx->outboundConnections != ctx->numPeers - 1 || ctx->inboundConnections != ctx->numPeers - 1) {
+    info("All connections not yet formed. outbound: %d, inbound: %d. Main thread going to sleep.\n", ctx->outboundConnections, ctx->inboundConnections);
+    sleep(ctx->backoffDuration);
+  }
+
+  info("READY! Establishied inbound and outbound connections with all peers\n");
+
+  debug("============================================\n");
+  debug("Wrapping up\n");
+  close(ctx->socketFd);
+  freeaddrinfo(addrInfo);
+  freePeers(ctx->peers);
+  debug("Processs finished\n");
   debug("============================================\n\n\n\n");
 
   return 0;

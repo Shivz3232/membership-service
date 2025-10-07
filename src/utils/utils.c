@@ -38,21 +38,21 @@ char* getNameInfo(struct sockaddr* peerAddr, socklen_t* peerAddrLen) {
 int bindToBest(struct addrinfo* addr_info) {
   int yes = 1;
 
-  int socket_fd;
+  int socketFd;
 
   for (struct addrinfo* p = addr_info; p != NULL; p = p->ai_next) {
-    if ((socket_fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) < 0) {
+    if ((socketFd = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) < 0) {
       perror("socket");
       continue;
     }
 
-    if (setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(int)) < 0) {
+    if (setsockopt(socketFd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(int)) < 0) {
       perror("setsockopt");
       exit(EXIT_FAILURE);
     }
 
-    if (bind(socket_fd, p->ai_addr, p->ai_addrlen) < 0) {
-      close(socket_fd);
+    if (bind(socketFd, p->ai_addr, p->ai_addrlen) < 0) {
+      close(socketFd);
       perror("bind");
       continue;
     }
@@ -62,10 +62,55 @@ int bindToBest(struct addrinfo* addr_info) {
     getnameinfo(addr_info->ai_addr, addr_info->ai_addrlen, host, sizeof(host), service, sizeof(service), 0);
     debug("Successfully bound to %s Service: %s\n", host, service);
 
-    return socket_fd;
+    ctx->socketFd = socketFd;
+
+    return 0;
   }
 
   return -1;
+}
+
+void* acceptConnections(void* input) {
+  while (ctx->inboundConnections < ctx->numPeers - 1) {
+    int peerFd;
+    struct sockaddr_storage peerAddr;
+    socklen_t peerAddrLen = sizeof(peerAddr);
+
+    if ((peerFd = accept(ctx->socketFd, (struct sockaddr*)&peerAddr, &peerAddrLen)) < 0) {
+      perror("accept");
+      exit(EXIT_FAILURE);
+    }
+
+    char* peerName = getNameInfo((struct sockaddr*)&peerAddr, &peerAddrLen);
+
+    int found = 0;
+    for (int i = 0; i < ctx->numPeers && found == 0; i++) {
+      if (strcmp(ctx->peers[i]->name, peerName) == 0) {
+        found = 1;
+
+        ctx->peers[i]->read_socket_fd = peerFd;
+
+        ctx->peers[i]->read_addr_info = malloc(peerAddrLen);
+        memcpy(ctx->peers[i]->read_addr_info, &peerAddr, peerAddrLen);
+
+        ctx->peers[i]->read_addr_info_len = peerAddrLen;
+
+        break;
+      }
+    }
+
+    if (found == 0) {
+      info("Received connection from an unknown peer %s\n", peerName);
+    } else {
+      debug("Successful inbound connection from %s\n", peerName);
+    }
+
+    free(peerName);
+
+    ctx->inboundConnections += 1;
+  }
+
+  return NULL;
 }
 
 char* createPacket(char* content) {
@@ -238,12 +283,14 @@ void* parseArgs(int argc, char* const argv[]) {
   return NULL;
 }
 
-void* parseHostsfile(Peer* peers[]) {
+void* parseHostsfile() {
   FILE* hostsfile = fopen(ctx->hostsFilePath, "r");
   if (hostsfile == NULL) {
     perror("fopen");
     exit(EXIT_FAILURE);
   }
+
+  ctx->peers = malloc(ctx->maxPeers * sizeof(Peer*));
 
   char line[ctx->maxPeerNameSize];
   while(fgets(line, ctx->maxPeerNameSize, hostsfile) != NULL) {

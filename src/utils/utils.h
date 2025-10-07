@@ -8,6 +8,7 @@
 // SOCKETS HELPERS
 char* getNameInfo(struct sockaddr*, socklen_t*);
 int bindToBest(struct addrinfo* addr_info);
+void* acceptConnections(void*);
 
 // PACKING & UNPACKING
 char* createPacket(char*);
@@ -18,7 +19,7 @@ int receiveAll(int, char*, int);
 
 // CLI ARGS
 void* parseArgs(int, char* const*);
-void* parseHostsfile(Peer* peers[]);
+void* parseHostsfile();
 
 // MISC
 char* joinStrings(char* arr[], int count, char sep);

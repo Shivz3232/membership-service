@@ -4,6 +4,8 @@
 #define CONFIG_H
 
 typedef struct {
+  int socketFd;
+
   char* name;
   char* network;
   char* inputHostname;
