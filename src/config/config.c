@@ -12,6 +12,9 @@ Context* ctx;
 void* setDefaults();
 void* initializeCEnv();
 void* initializePort();
+void* initializeHeartbeatPort();
+void* initializeHeartbeatDelay();
+void* initializeHeartbeatMessage();
 void* initializeHostName();
 void* initializeBacklog();
 void* initializeChannelSize();
@@ -30,6 +33,9 @@ void* initializeEnvVariables() {
 
   initializeCEnv();
   initializePort();
+  initializeHeartbeatPort();
+  initializeHeartbeatDelay();
+  initializeHeartbeatMessage();
   initializeHostName();
   initializeBacklog();
   initializeChannelSize();
@@ -48,6 +54,9 @@ void* setDefaults() {
   ctx->cEnv = "development";
   ctx->processId = -1;
   ctx->port = "3000";
+  ctx->heartbeatPort = "4000";
+  ctx->heartbeatDelay = 5; // Seconds
+  ctx->heartbeatMessage = "PING";
   ctx->backlog = 10;
   ctx->channelSize = 1000;
   ctx->maxRetries = 5;
@@ -86,6 +95,45 @@ void* initializePort() {
   } else {
     ctx->port = strdup(value);
     debug("PORT set to %s", ctx->port);
+  }
+
+  return NULL;
+}
+
+void* initializeHeartbeatPort() {
+  char* value = getenv("HEARTBEAT_PORT");
+
+  if (!value) {
+    debug("HEARTBEAT_PORT not found, defaulting to: %s", ctx->heartbeatPort);
+  } else {
+    ctx->heartbeatPort = strdup(value);
+    debug("HEARTBEAT_PORT set to %s", ctx->heartbeatPort);
+  }
+
+  return NULL;
+}
+
+void* initializeHeartbeatDelay() {
+  char* value = getenv("HEARTBEAT_DELAY");
+
+  if (!value) {
+    debug("HEARTBEAT_DELAY not found, defaulting to: %d", ctx->heartbeatDelay);
+  } else {
+    ctx->heartbeatDelay = atoi(value);
+    debug("HEARTBEAT_DELAY set to %d", ctx->heartbeatDelay);
+  }
+
+  return NULL;
+}
+
+void* initializeHeartbeatMessage() {
+  char* value = getenv("HEARTBEAT_MESSAGE");
+
+  if (!value) {
+    debug("HEARTBEAT_MESSAGE not found, defaulting to: %s", ctx->heartbeatMessage);
+  } else {
+    ctx->heartbeatMessage = strdup(value);
+    debug("HEARTBEAT_MESSAGE set to %s", ctx->heartbeatMessage);
   }
 
   return NULL;

@@ -22,6 +22,11 @@ typedef struct {
   int maxRetries;
   int backoffDuration;
 
+  int heartbeatSocketFd;
+  char* heartbeatPort;
+  int heartbeatDelay;
+  char* heartbeatMessage;
+
   int numPeers; // NOTE: THIS COUNT INCLUDES SELF
   Peer** peers;
   int inboundConnections;
