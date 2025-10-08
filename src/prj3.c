@@ -11,6 +11,7 @@
 #include "utils/utils.h"
 #include "config/config.h"
 #include "peers/peers.h"
+#include "heartbeat/heartbeat.h"
 
 int main(int argc, char const* argv[]) {
   info("Process started\n");
@@ -36,6 +37,14 @@ int main(int argc, char const* argv[]) {
     return 0;
   }
 
+  sleep(15);
+
+  debug("============================================\n");
+  debug("Starting heartbeats.\n");
+  startHeartbeats();
+  debug("Successfully started heartbeats.\n");
+  debug("============================================\n\n\n\n");
+
   struct addrinfo hints, *addrInfo;
 
   memset(&hints, 0, sizeof hints);
@@ -50,10 +59,12 @@ int main(int argc, char const* argv[]) {
 
   debug("============================================\n");
   debug("Creating self socket.\n");
-  if (bindToBest(addrInfo) < 0) {
+  int socketFd;
+  if ((socketFd = bindToBest(addrInfo)) < 0) {
     perror("bindToBest");
     exit(1);
   }
+  ctx->socketFd = socketFd;
   debug("Self socket created successfully\n");
   debug("============================================\n\n\n\n");
 
