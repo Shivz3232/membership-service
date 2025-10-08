@@ -11,19 +11,31 @@
 #include "../config/config.h"
 
 void* populatePeerInfo(Peer* peer) {
-  struct addrinfo hints, *addr_info;
+  struct addrinfo hints, *addrInfo;
 
   memset(&hints, 0, sizeof hints);
   hints.ai_family = AF_INET;
   hints.ai_socktype = SOCK_DGRAM;
-  hints.ai_flags = AI_PASSIVE;
 
-  if (getaddrinfo(peer->name, ctx->port, &hints, &addr_info) < 0) {
+  if (getaddrinfo(peer->name, ctx->heartbeatPort, &hints, &addrInfo) < 0) {
     perror("getaddrinfo");
     exit(EXIT_FAILURE);
   }
 
-  peer->write_addr_info = addr_info;
+  peer->heartbeat_addr_info = addrInfo;
+
+  int socketFd;
+  for (struct addrinfo* p = addrInfo; p != NULL; p = p->ai_next) {
+    if ((socketFd = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) < 0) {
+      perror("socket");
+      continue;
+    }
+
+    peer->chosen_heartbeat_addr_info = p;
+    peer->heartbeat_socket_fd = socketFd;
+
+    break;
+  }
 
   return NULL;
 }

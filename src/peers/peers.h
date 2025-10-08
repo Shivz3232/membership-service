@@ -14,6 +14,10 @@ typedef struct {
   int write_socket_fd;
   struct addrinfo* write_addr_info;
   struct addrinfo* write_chosen_addr_info;
+
+  int heartbeat_socket_fd;
+  struct addrinfo* heartbeat_addr_info;
+  struct addrinfo* chosen_heartbeat_addr_info;
 } Peer;
 
 void* populatePeerInfo(Peer* peer);
