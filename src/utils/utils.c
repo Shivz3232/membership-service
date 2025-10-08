@@ -62,9 +62,7 @@ int bindToBest(struct addrinfo* addr_info) {
     getnameinfo(addr_info->ai_addr, addr_info->ai_addrlen, host, sizeof(host), service, sizeof(service), 0);
     debug("Successfully bound to %s Service: %s\n", host, service);
 
-    ctx->socketFd = socketFd;
-
-    return 0;
+    return socketFd;
   }
 
   return -1;
