@@ -23,5 +23,7 @@ void* parseHostsfile();
 
 // MISC
 char* joinStrings(char* arr[], int count, char sep);
+char* joinIntegers(int* arr, int count, char sep);
+int* parseCSVIntToArray(const char *input, int *out_count);
 
 #endif

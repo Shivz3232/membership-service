@@ -114,9 +114,14 @@ void* acceptConnections(void* input) {
 char* createPacket(char* content) {
   int contentSize = strlen(content);
 
+  if (contentSize <= 0) {
+    debug("createPacket: invalid content, inferred size was zero\n");
+    return NULL;
+  }
+
   if (contentSize > ctx->maxPacketSize) {
-      fprintf(stderr, "Content too large for packet\n");
-      return NULL;
+    debug("Content too large for packet\n");
+    return NULL;
   }
 
   int totalSize = ctx->packetHeaderSize + contentSize;
@@ -356,4 +361,68 @@ char* joinStrings(char* arr[], int count, char sep) {
   }
 
   return result;
+}
+
+char* joinIntegers(int* arr, int count, char sep) {
+  if (arr == NULL || count == 0) {
+    return NULL;
+  }
+
+  int maxDigitsPerInt = 12;
+  size_t bufferSize = count * maxDigitsPerInt;
+  char* result = malloc(bufferSize);
+  if (!result) {
+    perror("malloc");
+    return NULL;
+  }
+
+  result[0] = '\0';
+
+  char temp[32];
+  for (int i = 0; i < count; i++) {
+    snprintf(temp, sizeof(temp), "%d", arr[i]);
+    strcat(result, temp);
+
+    if (i < count - 1) {
+      size_t len = strlen(result);
+      result[len] = sep;
+      result[len + 1] = '\0';
+    }
+  }
+
+  return result;
+}
+
+int* parseCSVIntToArray(const char *input, int *out_count) {
+  if (!input || !out_count) return NULL;
+
+  int *array = NULL;
+  int count = 0;
+  char *token;
+  char *input_copy = strdup(input);  // modifiable copy of input
+  char *rest = input_copy;
+
+  // First pass: count how many numbers
+  while ((token = strtok_r(rest, ",", &rest))) {
+    count++;
+  }
+
+  free(input_copy);
+
+  // Allocate memory
+  array = malloc(count * sizeof(int));
+  if (!array) return NULL;  // allocation failed
+
+  // Second pass: actually parse the numbers
+  input_copy = strdup(input);
+  rest = input_copy;
+  int index = 0;
+
+  while ((token = strtok_r(rest, ",", &rest))) {
+    array[index++] = atoi(token);
+  }
+
+  free(input_copy);
+  *out_count = count;
+  return array;
 }
