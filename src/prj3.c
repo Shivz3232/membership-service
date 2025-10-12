@@ -12,6 +12,8 @@
 #include "config/config.h"
 #include "peers/peers.h"
 #include "heartbeat/heartbeat.h"
+#include "membership/membership.h"
+#include "leadership/leadership.h"
 
 int main(int argc, char const* argv[]) {
   info("Process started\n");
@@ -37,13 +39,11 @@ int main(int argc, char const* argv[]) {
     return 0;
   }
 
-  sleep(15);
-
-  debug("============================================\n");
-  debug("Starting heartbeats.\n");
-  startHeartbeats();
-  debug("Successfully started heartbeats.\n");
-  debug("============================================\n\n\n\n");
+  // debug("============================================\n");
+  // debug("Starting heartbeats.\n");
+  // startHeartbeats();
+  // debug("Successfully started heartbeats.\n");
+  // debug("============================================\n\n\n\n");
 
   struct addrinfo hints, *addrInfo;
 
@@ -97,6 +97,22 @@ int main(int argc, char const* argv[]) {
   }
 
   info("READY! Establishied inbound and outbound connections with all peers\n");
+
+  sleep(5);
+
+  if (ctx->processId == 0) {
+    debug("============================================\n");
+    debug("Handling Leadership\n");
+    handleLeadership(NULL);
+    debug("Successfully started handle leadership\n");
+    debug("============================================\n\n\n\n");
+  } else {
+    debug("============================================\n");
+    debug("Handling Membership\n");
+    handleMembership(NULL);
+    debug("Successfully started handle Membership\n");
+    debug("============================================\n\n\n\n");
+  }
 
   debug("============================================\n");
   debug("Wrapping up\n");

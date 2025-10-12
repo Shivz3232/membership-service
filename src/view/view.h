@@ -16,5 +16,6 @@ void* deleteMember(Member** head, int id);
 void* freeMembers(Member* head);
 void* printMembers(Member* head);
 char* toTechnicalString(Member* head);
+char* toPrintableString(Member* head);
 
 #endif

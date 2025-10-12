@@ -22,14 +22,14 @@ struct PendingMembership* pendingMembership = NULL;
 int joinGroup();
 void* listenForViewChanges();
 void* handleReq();
-void* handleAdd(char*, size_t);
+void* handleAdd();
 void* sendOk();
-void* handleDel(char*, size_t);
-void* handleNewViewAsMember();
+void* handleDel();
+int handleNewViewAsMember();
 
 void* handleMembership(void* input) {
   debug("============================================\n");
-  debug("handleMembership: going to sleep for %d seconds\n", ctx->startDelay);
+  debug("handleMembership: going to sleep for %lf seconds\n", ctx->startDelay);
   sleep(ctx->startDelay);
   debug("handleMembership: Woke up\n");
   debug("============================================\n\n\n\n");
@@ -83,8 +83,17 @@ int joinGroup() {
   }
 
   char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (viewIdStr == NULL) {
+    debug("joinGroup: view id string is NULL\n");
+    return -1;
+  }
   int viewId = atoi(viewIdStr);
+
   char* memberListStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (memberListStr == NULL) {
+    debug("joinGroup: member lsit string is NULL\n");
+    return -1;
+  }
 
   debug("joinGroup: received view id: %d\n", viewId);
   debug("joinGroup: received member string: %s\n", memberListStr);
@@ -107,16 +116,18 @@ int joinGroup() {
 }
 
 void* listenForViewChanges() {
-  fd_set fdSet;
+  fd_set masterFdSet, workingFdSet;
   int fdMax = -1;
 
-  FD_ZERO(&fdSet);
+  FD_ZERO(&masterFdSet);
+  FD_ZERO(&workingFdSet);
 
-  FD_SET(ctx->peers[0]->read_socket_fd, &fdSet);
+  FD_SET(ctx->peers[0]->read_socket_fd, &masterFdSet);
   fdMax = ctx->peers[0]->read_socket_fd;
 
   while (1) {
-    if (select(fdMax + 1, &fdSet, NULL, NULL, NULL) == -1) {
+    workingFdSet = masterFdSet;
+    if (select(fdMax + 1, &workingFdSet, NULL, NULL, NULL) == -1) {
       perror("select");
       exit(4);
     }
@@ -125,7 +136,7 @@ void* listenForViewChanges() {
 
     if (strcmp(message, "REQ") == 0) {
       handleReq();
-    } else if (strcmp(message, "NEWVIEW")) {
+    } else if (strcmp(message, "NEWVIEW") == 0) {
       handleNewViewAsMember();
     } else {
       debug("listenForViewChanges: Received unknown message \"%s\" from leader\n", message);
@@ -134,31 +145,16 @@ void* listenForViewChanges() {
 }
 
 void* handleReq() {
-  char* buffer = receivePacket(ctx->peers[0]->read_socket_fd);
-  if (buffer == NULL) {
-    debug("handleReq: Failed to receive REQ packet\n");
+  char* operationType = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (operationType == NULL) {
+    debug("handleReq: NULL operation type\n");
     return NULL;
   }
 
-  char* operationType = malloc(sizeof(char) * 4);
-
-  size_t offset = 0;
-
-  memcpy(operationType, buffer + offset, sizeof(*operationType));
-  operationType[sizeof(operationType) - 1] = '\0'; // ensure null-termination
-  offset += sizeof(operationType);
-
-  if (strcmp(pendingMembership->operationType, operationType) != 0) {
-    debug("handleReq: received different (%s) REQ than the one pending (%s)!\n", operationType, pendingMembership->operationType);
-    exit(1);
-  }
-
   if (strcmp(operationType, "ADD") == 0) {
-    handleAdd(buffer, offset);
+    handleAdd();
   } else if (strcmp(operationType, "DEL") == 0) {
-    handleDel(buffer, offset);
-  } else if (strcmp(operationType, "NEWVIEW") == 0) {
-    handleNewViewAsMember();
+    handleDel();
   } else {
     debug("handleReq: Received unknown REQ operation type \"%s\"", operationType);
   }
@@ -166,32 +162,38 @@ void* handleReq() {
   return NULL;
 }
 
-void* handleAdd(char* buffer, size_t offset) {
-  int netRequestId, netViewId, netPeerId;
-  int requestId, viewId, peerId;
-  char operationType[4];
+void* handleAdd() {
+  char* reqIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (reqIdStr == NULL) {
+    debug("joinGroup: view id string is NULL\n");
+    return NULL;
+  }
+  int reqId = atoi(reqIdStr);
 
-  memcpy(&netRequestId, buffer + offset, sizeof(int));
-  requestId = ntohl(netRequestId);
-  offset += sizeof(int);
+  char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (viewIdStr == NULL) {
+    debug("joinGroup: view id string is NULL\n");
+    return NULL;
+  }
+  int viewId = atoi(viewIdStr);
 
-  memcpy(&netViewId, buffer + offset, sizeof(int));
-  viewId = ntohl(netViewId);
-  offset += sizeof(int);
-
-  memcpy(&netPeerId, buffer + offset, sizeof(int));
-  peerId = ntohl(netPeerId);
+  char* peerIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (peerIdStr == NULL) {
+    debug("joinGroup: view id string is NULL\n");
+    return NULL;
+  }
+  int peerId = atoi(peerIdStr);
 
   if (pendingMembership != NULL) {
-    debug("handleAdd: There is another REQ pending (%s)!\n", pendingMembership->operationType);
+    debug("handleAdd: There is another REQ (id: %d) pending (%s)!\n", pendingMembership->reqId, pendingMembership->operationType);
     exit(1);
   }
 
   pendingMembership = malloc(sizeof(struct PendingMembership));
-  strcpy(pendingMembership->operationType, "ADD");
-  pendingMembership->peerId = peerId;
-  pendingMembership->reqId = requestId;
+  pendingMembership->operationType= "ADD";
+  pendingMembership->reqId = reqId;
   pendingMembership->viewId = viewId;
+  pendingMembership->peerId = peerId;
 
   sendOk();
 
@@ -199,28 +201,27 @@ void* handleAdd(char* buffer, size_t offset) {
 }
 
 void* sendOk() {
-  // Send the REQ message with operation type ADD
-  char* buffer = malloc(ctx->maxMessageSize);
-
-  char* operationType = malloc(sizeof(char) * 3);
-  strcpy(operationType, "OK");
-  int netRequestId = htonl(pendingMembership->reqId);
-  int netViewId = htonl(pendingMembership->viewId);
-
-  size_t offset = 0;
-
-  memset(buffer + offset, 0, sizeof(operationType));
-  strncpy(buffer + offset, operationType, sizeof(operationType) - 1);
-  offset += sizeof(operationType);
-
-  memcpy(buffer + offset, &netRequestId, sizeof(int));
-  offset += sizeof(int);
-
-  memcpy(buffer + offset, &netViewId, sizeof(int));
-  offset += sizeof(int);
-
-  char* okDetailsPacket = createPacket(buffer);
   char* okPacket = createPacket("OK");
+  if (okPacket == NULL) {
+    debug("sendOk: okPacket is NULL\n");
+    return NULL;
+  }
+
+  char reqIdStr[32];
+  snprintf(reqIdStr, 32, "%d", pendingMembership->reqId);
+  char* reqIdPacket = createPacket(reqIdStr);
+  if (reqIdPacket == NULL) {
+    debug("handleNewView: Failed to create req id packet");
+    return NULL;
+  }
+
+  char viewIdStr[32];
+  snprintf(viewIdStr, 32, "%d", pendingMembership->viewId);
+  char* viewIdPacket = createPacket(viewIdStr);
+  if (viewIdPacket == NULL) {
+    debug("handleNewView: Failed to create view id packet");
+    return NULL;
+  }
 
   int numBytesSent;
   if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, okPacket, ctx->packetHeaderSize + strlen("OK"))) < 0) {
@@ -228,85 +229,74 @@ void* sendOk() {
     return NULL;
   }
 
-  if (numBytesSent == 0) {
-    debug("Nothing was sent (OK). numBytesSent is 0!!\n");
-  } else if (numBytesSent < ctx->packetHeaderSize + strlen("OK")) {
-    debug("Partial OK was sent!!\n");
-  } else {
-    debug("OK sent successfully (sent %d bytes).\n", numBytesSent);
-  }
-
-  if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, okDetailsPacket, ctx->maxPacketSize)) < 0) {
-    debug("sendOk :sendAll: Failed to send ok details packet. numBytesSent: %d\n", numBytesSent);
+  if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, reqIdPacket, strlen(reqIdPacket))) < 0) {
+    debug("sendOk :sendAll: Failed to send reqId packet. numBytesSent: %d\n", numBytesSent);
     return NULL;
   }
 
-  if (numBytesSent == 0) {
-    debug("Nothing was sent (OK details). numBytesSent is 0!!\n");
-  } else if (numBytesSent < ctx->maxPacketSize) {
-    debug("Partial OK details was sent!!\n");
-  } else {
-    debug("OK details sent successfully (sent %d bytes).\n", numBytesSent);
+  if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, viewIdPacket, strlen(viewIdPacket))) < 0) {
+    debug("sendOk :sendAll: Failed to send view id packet. numBytesSent: %d\n", numBytesSent);
+    return NULL;
   }
 
   return NULL;
 }
 
-void* handleDel(char* buffer, size_t offset) {
-  int netRequestId, netViewId, netPeerId;
-  int requestId, viewId, peerId;
-  char operationType[4];
+void* handleDel() {
+  // int netRequestId, netViewId, netPeerId;
+  // int requestId, viewId, peerId;
+  // char operationType[4];
 
-  memcpy(&netRequestId, buffer + offset, sizeof(int));
-  requestId = ntohl(netRequestId);
-  offset += sizeof(int);
+  // memcpy(&netRequestId, buffer + offset, sizeof(int));
+  // requestId = ntohl(netRequestId);
+  // offset += sizeof(int);
 
-  memcpy(&netViewId, buffer + offset, sizeof(int));
-  viewId = ntohl(netViewId);
-  offset += sizeof(int);
+  // memcpy(&netViewId, buffer + offset, sizeof(int));
+  // viewId = ntohl(netViewId);
+  // offset += sizeof(int);
 
-  memcpy(&netPeerId, buffer + offset, sizeof(int));
-  peerId = ntohl(netPeerId);
+  // memcpy(&netPeerId, buffer + offset, sizeof(int));
+  // peerId = ntohl(netPeerId);
 
-  if (pendingMembership != NULL) {
-    debug("handleDel: There is another REQ pending (%s)!\n", pendingMembership->operationType);
-    exit(1);
-  }
+  // if (pendingMembership != NULL) {
+  //   debug("handleDel: There is another REQ pending (%s)!\n", pendingMembership->operationType);
+  //   exit(1);
+  // }
 
-  pendingMembership = malloc(sizeof(struct PendingMembership));
-  pendingMembership->operationType = "DEL";
-  pendingMembership->peerId = peerId;
-  pendingMembership->reqId = requestId;
-  pendingMembership->viewId = viewId;
+  // pendingMembership = malloc(sizeof(struct PendingMembership));
+  // pendingMembership->operationType = "DEL";
+  // pendingMembership->peerId = peerId;
+  // pendingMembership->reqId = requestId;
+  // pendingMembership->viewId = viewId;
 
   return NULL;
 }
 
-void* handleNewViewAsMember() {
-  char* buffer = receivePacket(ctx->peers[0]->read_socket_fd);
-  if (buffer == NULL) {
-    debug("hanldeNewView: NULL buffer\n");
-    return NULL;
+int handleNewViewAsMember() {
+  char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (viewIdStr == NULL) {
+    debug("handleNewViewAsMember: view id string is NULL\n");
+    return -1;
+  }
+  int viewId = atoi(viewIdStr);
+
+  char* memberListStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (memberListStr == NULL) {
+    debug("handleNewViewAsMember: member lsit string is NULL\n");
+    return -1;
   }
 
-  size_t offset = 0;
+  debug("handleNewViewAsMember: received view id: %d\n", viewId);
+  debug("handleNewViewAsMember: received member string: %s\n", memberListStr);
 
-  int netViewId, viewId;
-  memcpy(&netViewId, buffer + offset, sizeof(int));
-  viewId = ntohl(netViewId);
-  offset += sizeof(int);
+  int numMembers = 0;
+  int* memberList = parseCSVIntToArray(memberListStr, &numMembers);
 
-  if (viewId != pendingMembership->viewId) {
-    debug("handleNewViewAsMember: Received NEWVIEW for a different view (id: %d) than the one pending (id: %d)!\n", viewId, pendingMembership->viewId);
-    exit(1);
-  }
+  debug("handleNewViewAsMember: parsed member string, num members: %d\n", numMembers);
 
-  freeMembers(ctx->view);
+  ctx->view = NULL;
 
-  int numMembers;
-  int* memberList = parseCSVIntToArray(buffer + offset, &numMembers);
   int joined = 0;
-
   for (int i = 0; i < numMembers; i++) {
     if (memberList[i] == ctx->processId) {
       joined = 1;
@@ -315,11 +305,8 @@ void* handleNewViewAsMember() {
     appendMember(&(ctx->view), ctx->peers[memberList[i]]);
   }
 
-  if (joined == 0) {
-    debug("handleNewViewAsMember: New view doesn't contain me (%d) :(\n", ctx->processId + 1);
-  }
-
   free(pendingMembership);
+  pendingMembership = NULL;
 
-  return NULL;
+  return joined;
 }

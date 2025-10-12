@@ -133,3 +133,19 @@ char* toTechnicalString(Member* head) {
 
   return joinIntegers(memberIds, numMembers, ',');
 }
+
+char* toPrintableString(Member* head) {
+  int numMembers = countMembers(head);
+  int* memberIds = malloc(sizeof(int) * numMembers);
+
+  Member* current = head;
+  int i = 0;
+  while (current != NULL) {
+    memberIds[i] = current->member->id + 1;
+
+    current = current->next;
+    i += 1;
+  }
+
+  return joinIntegers(memberIds, numMembers, ',');
+}

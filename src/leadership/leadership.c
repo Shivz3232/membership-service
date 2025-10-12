@@ -34,17 +34,18 @@ void* handleLeadership(void* input) {
   debug("Successfully added myself to the view\n");
   debug("============================================\n\n\n\n");
 
-  fd_set fdSet;
+  fd_set masterFdSet, workingFdSet;
   int fdMax = -1;
 
-  FD_ZERO(&fdSet);
+  FD_ZERO(&masterFdSet);
+  FD_ZERO(&workingFdSet);
 
   debug("============================================\n");
   debug("Preparing FD SET\n");
   for (int i = 0; i < ctx->numPeers; i++) {
     if (i == ctx->processId) continue;
 
-    FD_SET(ctx->peers[i]->read_socket_fd, &fdSet);
+    FD_SET(ctx->peers[i]->read_socket_fd, &masterFdSet);
 
     if (ctx->peers[i]->read_socket_fd > fdMax) {
       fdMax = ctx->peers[i]->read_socket_fd;
@@ -56,7 +57,8 @@ void* handleLeadership(void* input) {
   while (1) {
     debug("============================================\n");
     debug("Started polling\n");
-    if (select(fdMax + 1, &fdSet, NULL, NULL, NULL) == -1) {
+    workingFdSet = masterFdSet; // Because Select resets the passed FD SET to zero.
+    if (select(fdMax + 1, &workingFdSet, NULL, NULL, NULL) == -1) {
       perror("select");
       exit(EXIT_FAILURE);
     }
@@ -65,7 +67,7 @@ void* handleLeadership(void* input) {
 
     for (int i = 0; i < ctx->numPeers; i++) {
       if (i == ctx->processId) continue;
-      if (FD_ISSET(ctx->peers[i]->read_socket_fd, &fdSet) != 1) continue;
+      if (FD_ISSET(ctx->peers[i]->read_socket_fd, &workingFdSet) != 1) continue;
 
       debug("handleLeadership: received message from peer: %d\n", i + 1);
 
@@ -125,63 +127,70 @@ void* handleJoin(int peerId) {
 
   debug("handleJoin: Creating REQ details");
 
-  // Send the REQ message with operation type ADD
-  char* buffer = malloc(ctx->maxMessageSize);
+  char* operationTypePacket = createPacket("ADD");
+  if (operationTypePacket == NULL) {
+    debug("handleNewView: Failed to create operation type packet");
+    return NULL;
+  }
 
-  int netRequestId = htonl(pendingLeadership->reqId);
-  int netViewId = htonl(pendingLeadership->viewId);
-  int netPeerId = htonl(pendingLeadership->peerId);
+  char reqIdStr[32];
+  snprintf(reqIdStr, 32, "%d", pendingLeadership->reqId);
+  char* reqIdPacket = createPacket(reqIdStr);
+  if (reqIdPacket == NULL) {
+    debug("handleNewView: Failed to create request id packet");
+    return NULL;
+  }
 
-  size_t offset = 0;
+  char viewIdStr[32];
+  snprintf(viewIdStr, 32, "%d", pendingLeadership->viewId);
+  char* viewIdPacket = createPacket(viewIdStr);
+  if (viewIdPacket == NULL) {
+    debug("handleNewView: Failed to create view id packet");
+    return NULL;
+  }
 
-  memset(buffer + offset, 0, sizeof(pendingLeadership->operationType));
-  strncpy(buffer + offset, pendingLeadership->operationType, strlen(pendingLeadership->operationType));
-  offset += sizeof(pendingLeadership->operationType);
+  char peedIdStr[32];
+  snprintf(peedIdStr, 32, "%d", pendingLeadership->peerId);
+  char* peerIdPacket = createPacket(peedIdStr);
+  if (peerIdPacket == NULL) {
+    debug("handleNewView: Failed to create peer id packet");
+    return NULL;
+  }
 
-  memcpy(buffer + offset, &netRequestId, sizeof(int));
-  offset += sizeof(int);
-
-  memcpy(buffer + offset, &netViewId, sizeof(int));
-  offset += sizeof(int);
-
-  memcpy(buffer + offset, &netPeerId, sizeof(int));
-  offset += sizeof(int);
-
-  char* reqDetailsPacket = createPacket(buffer);
   debug("handleJoin: Successfully created REQ details packet\n");
 
   char* reqPacket = createPacket("REQ");
   int sentCount = 0;
   for (Member* cur = ctx->view; cur != NULL; cur = cur->next) {
     if (cur->member->id == ctx->processId) continue;
-    sentCount += 1;
 
     int numBytesSent;
     if ((numBytesSent = sendAll(cur->member->write_socket_fd, reqPacket, ctx->packetHeaderSize + strlen("REQ"))) < 0) {
-      debug("handleJoin: sendAll: Failed to send reqPacket. numBytesSent: %d\n", numBytesSent);
+      debug("handleJoin: sendAll: Failed to send reqPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
       return NULL;
     }
 
-    if (numBytesSent == 0) {
-      debug("handleJoin: Nothing (REQ) was sent. numBytesSent is 0!!\n");
-    } else if (numBytesSent < ctx->packetHeaderSize + strlen("REQ")) {
-      debug("handleJoin: Partial REQ was sent!!\n");
-    } else {
-      debug("handleJoin: Successfully set REQ to peer %d (sent %d bytes).\n", cur->member->id + 1, numBytesSent);
-    }
-
-    if ((numBytesSent = sendAll(cur->member->write_socket_fd, reqDetailsPacket, ctx->maxPacketSize)) < 0) {
-      debug("handleJoin: sendAll: Failed to send reqDetailsPacket. numBytesSent: %d\n", numBytesSent);
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, operationTypePacket, ctx->packetHeaderSize + strlen("ADD"))) < 0) {
+      debug("handleJoin: sendAll: Failed to send operationTypePacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
       return NULL;
     }
 
-    if (numBytesSent == 0) {
-      debug("handleJoin: Nothing (REQ details) was sent. numBytesSent is 0!!\n");
-    } else if (numBytesSent < ctx->maxPacketSize) {
-      debug("handleJoin: Partial REQ details was sent!!\n");
-    } else {
-      debug("handleJoin: Successfully sent REQ details to peer %d (sent %d bytes).\n", cur->member->id + 1, numBytesSent);
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, reqIdPacket, strlen(reqIdPacket))) < 0) {
+      debug("handleJoin: sendAll: Failed to send reqIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+      return NULL;
     }
+
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, viewIdPacket, strlen(viewIdPacket))) < 0) {
+      debug("handleJoin: sendAll: Failed to send viewIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+      return NULL;
+    }
+
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, peerIdPacket, strlen(peerIdPacket))) < 0) {
+      debug("handleJoin: sendAll: Failed to send peerIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+      return NULL;
+    }
+
+    sentCount += 1;
   }
 
   debug("handleJoin: sent REQ to %d nodes in current view\n", sentCount);
@@ -194,24 +203,11 @@ void* handleJoin(int peerId) {
 }
 
 void* handleOk(int peerId) {
-  char* buffer = receivePacket(ctx->peers[peerId]->read_socket_fd);
-  if (buffer == NULL) {
-    debug("handleOk: NULL buffer\n");
-    return NULL;
-  }
+  char* reqIdStr = receivePacket(ctx->peers[peerId]->read_socket_fd);
+  int requestId = atoi(reqIdStr);
 
-  int offset = 0;
-
-  int netRequestId, netViewId;
-  int requestId, viewId;
-
-  memcpy(&netRequestId, buffer + offset, sizeof(int));
-  requestId = ntohl(netRequestId);
-  offset += sizeof(int);
-
-  memcpy(&netViewId, buffer + offset, sizeof(int));
-  viewId = ntohl(netViewId);
-  offset += sizeof(int);
+  char* viewIdStr = receivePacket(ctx->peers[peerId]->read_socket_fd);
+  int viewId = atoi(viewIdStr);
 
   if (requestId != pendingLeadership->reqId || viewId != pendingLeadership->viewId) {
     debug("handleOk: received OK from peer %d for request id %d, but pending request id was %d!\n", peerId + 1, requestId, pendingLeadership->reqId);
@@ -232,7 +228,9 @@ void* handleOk(int peerId) {
 void* handleNewView() {
   debug("handleNewView: Updating view with peer %d\n", pendingLeadership->peerId + 1);
   appendMember(&ctx->view, ctx->peers[pendingLeadership->peerId]);
+  ctx->viewId = pendingLeadership->viewId;
   debug("handleNewView: Successfully added peer %d to view\n", pendingLeadership->peerId + 1);
+  debug("handleNewView: New view: [%s]\n", toPrintableString(ctx->view));
 
   char viewIdStr[32];
   snprintf(viewIdStr, 32, "%d", pendingLeadership->viewId);
