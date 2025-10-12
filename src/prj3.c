@@ -39,11 +39,11 @@ int main(int argc, char const* argv[]) {
     return 0;
   }
 
-  // debug("============================================\n");
-  // debug("Starting heartbeats.\n");
-  // startHeartbeats();
-  // debug("Successfully started heartbeats.\n");
-  // debug("============================================\n\n\n\n");
+  debug("============================================\n");
+  debug("Starting heartbeats.\n");
+  startHeartbeats();
+  debug("Successfully started heartbeats.\n");
+  debug("============================================\n\n\n\n");
 
   struct addrinfo hints, *addrInfo;
 
