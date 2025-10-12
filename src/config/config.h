@@ -1,10 +1,14 @@
 #include "../peers/peers.h"
+#include "../view/view.h"
 
 #ifndef CONFIG_H
 #define CONFIG_H
 
 typedef struct {
   int socketFd;
+
+  Member* view;
+  int viewId;
 
   char* name;
   char* network;

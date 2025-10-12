@@ -65,7 +65,7 @@ void* setDefaults() {
   ctx->maxPeers = 10;
   ctx->maxMessageSize = 100;
   ctx->packetHeaderSize = 1;
-  ctx->maxPacketSize = 100;
+  ctx->maxPacketSize = ctx->packetHeaderSize + ctx->maxMessageSize;
 
   ctx->numPeers = 0;
   ctx->inboundConnections = 0;
