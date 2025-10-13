@@ -113,7 +113,7 @@ void* listenForHeartbeats(void* input) {
 
     peer->lastSeen = now;
 
-    debug("listenForHeartbeats: received hearbeat from peer %d\n", peer->id + 1);
+    // debug("listenForHeartbeats: received hearbeat from peer %d\n", peer->id + 1);
   }
 
   return NULL;
@@ -123,7 +123,7 @@ void* sendHeartbeats(void* input) {
   int heartbeatMessageSize = strlen(ctx->heartbeatMessage);
   while (1) {
     int sentCount = 0;
-    debug("sendHeartbeats: Sending hearbeats\n");
+    // debug("sendHeartbeats: Sending hearbeats\n");
     for (int i = 0; i < ctx->numPeers; i++) {
       if (i == ctx->processId) continue;
 
@@ -146,19 +146,19 @@ void* sendHeartbeats(void* input) {
         debug("sendHeartbeats: Partial heartbeat was sent to peer %d!!\n", ctx->peers[i]->id + 1);
       } else {
         sentCount += 1;
-        debug("sendHeartbeats: Heartbeat successfully to peer %d (sent %d bytes).\n", ctx->peers[i]->id + 1, numBytesSent);
+        // debug("sendHeartbeats: Heartbeat successfully to peer %d (sent %d bytes).\n", ctx->peers[i]->id + 1, numBytesSent);
       }
     }
 
-    if (sentCount == ctx->numPeers) {
+    if (sentCount == ctx->numPeers - 1) {
       debug("sendHeartbeats: All heartbeats sent successfully\n");
     } else {
       debug("sendHeartbeats: Heartbeats sent only to %d peers\n", sentCount);
     }
 
-    debug("sendHeartbeats: Going to sleep\n");
+    // debug("sendHeartbeats: Going to sleep\n");
     sleep(ctx->heartbeatDelay);
-    debug("sendHeartbeats: Woke up\n");
+    // debug("sendHeartbeats: Woke up\n");
   }
 
   return NULL;

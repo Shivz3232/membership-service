@@ -54,6 +54,25 @@ int main(int argc, char const* argv[]) {
   debug("Successfully started monitor thread.\n");
   debug("============================================\n\n\n\n");
 
+  int unreachableCount = ctx->numPeers - 1;
+  while (unreachableCount != 0) {
+    sleep(ctx->backoffDuration);
+
+    int count = 0;
+    for (int i = 0; i < ctx->numPeers; i++) {
+      if (i == ctx->processId) continue;
+
+      if (ctx->peers[i]->alive == 0) {
+        count += 1;
+      }
+    }
+
+    unreachableCount = count;
+
+    info("%d peers not yet healthy, main thread going to sleep\n", unreachableCount);
+  }
+  info("All peers healthy, main thread proceeding\n");
+
   struct addrinfo hints, *addrInfo;
 
   memset(&hints, 0, sizeof hints);
@@ -106,8 +125,6 @@ int main(int argc, char const* argv[]) {
   }
 
   info("READY! Establishied inbound and outbound connections with all peers\n");
-
-  sleep(100);
 
   if (ctx->processId == 0) {
     debug("============================================\n");
