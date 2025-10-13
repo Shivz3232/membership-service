@@ -1,0 +1,44 @@
+#include "health.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <time.h>
+
+#include "../logger/logger.h"
+#include "../config/config.h"
+
+void* monitor(void* input) {
+  int threshold = ctx->heartbeatDelay * 2;
+  debug("monitor: Set threshold to %d\n", threshold);
+
+  while(1) {
+    sleep(threshold);
+
+    time_t now = time(NULL);
+    if (now == ((time_t) - 1)) {
+      perror("time");
+      exit(1);
+    }
+
+    time_t deadline = now - threshold;
+
+    for (int i = 0; i < ctx->numPeers; i++) {
+      if (i == ctx->processId) continue;
+
+      if (ctx->peers[i]->lastSeen < deadline) {
+        if (ctx->peers[i]->alive == 0) continue;
+
+        debug("monitor: Peer %d unreachable\n", i + 1);
+        ctx->peers[i]->alive = 0;
+      } else {
+        if (ctx->peers[i]->alive == 1) continue;
+
+        ctx->peers[i]->alive = 1;
+        debug("monitor: Peer %d reachable\n", i + 1);
+      }
+    }
+  }
+
+  return NULL;
+}
