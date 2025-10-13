@@ -14,6 +14,7 @@
 #include "heartbeat/heartbeat.h"
 #include "membership/membership.h"
 #include "leadership/leadership.h"
+#include "health/health.h"
 
 int main(int argc, char const* argv[]) {
   info("Process started\n");
@@ -43,6 +44,14 @@ int main(int argc, char const* argv[]) {
   debug("Starting heartbeats.\n");
   startHeartbeats();
   debug("Successfully started heartbeats.\n");
+  debug("============================================\n\n\n\n");
+
+  debug("============================================\n");
+  debug("Starting Monitor therad.\n");
+  pthread_t monitorThread;
+  pthread_create(&monitorThread, NULL, monitor, NULL);
+  pthread_detach(monitorThread);
+  debug("Successfully started monitor thread.\n");
   debug("============================================\n\n\n\n");
 
   struct addrinfo hints, *addrInfo;
@@ -98,7 +107,7 @@ int main(int argc, char const* argv[]) {
 
   info("READY! Establishied inbound and outbound connections with all peers\n");
 
-  sleep(5);
+  sleep(100);
 
   if (ctx->processId == 0) {
     debug("============================================\n");
