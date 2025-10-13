@@ -23,6 +23,7 @@ struct PendingLeadership {
 void* handleJoin(int);
 void* handleOk(int);
 void* handleNewView();
+void* prepareFdSet(fd_set*, int*);
 
 struct PendingLeadership* pendingLeadership = NULL;
 int requests = 0;
@@ -34,31 +35,19 @@ void* handleLeadership(void* input) {
   debug("Successfully added myself to the view\n");
   debug("============================================\n\n\n\n");
 
-  fd_set masterFdSet, workingFdSet;
+  fd_set masterFdSet;
   int fdMax = -1;
-
-  FD_ZERO(&masterFdSet);
-  FD_ZERO(&workingFdSet);
-
-  debug("============================================\n");
-  debug("Preparing FD SET\n");
-  for (int i = 0; i < ctx->numPeers; i++) {
-    if (i == ctx->processId) continue;
-
-    FD_SET(ctx->peers[i]->read_socket_fd, &masterFdSet);
-
-    if (ctx->peers[i]->read_socket_fd > fdMax) {
-      fdMax = ctx->peers[i]->read_socket_fd;
-    }
-  }
-  debug("Successfully prepared FD SET\n");
-  debug("============================================\n\n\n\n");
 
   while (1) {
     debug("============================================\n");
+    debug("Preparing FD SET\n");
+    prepareFdSet(&masterFdSet, &fdMax);
+    debug("Successfully prepared FD SET\n");
+    debug("============================================\n\n\n\n");
+
+    debug("============================================\n");
     debug("Started polling\n");
-    workingFdSet = masterFdSet; // Because Select resets the passed FD SET to zero.
-    if (select(fdMax + 1, &workingFdSet, NULL, NULL, NULL) == -1) {
+    if (select(fdMax + 1, &masterFdSet, NULL, NULL, NULL) == -1) {
       perror("select");
       exit(EXIT_FAILURE);
     }
@@ -67,7 +56,17 @@ void* handleLeadership(void* input) {
 
     for (int i = 0; i < ctx->numPeers; i++) {
       if (i == ctx->processId) continue;
-      if (FD_ISSET(ctx->peers[i]->read_socket_fd, &workingFdSet) != 1) continue;
+      if (FD_ISSET(ctx->peers[i]->read_socket_fd, &masterFdSet) != 1) continue;
+
+      char buf[1];
+      int n = recv(ctx->peers[i]->read_socket_fd, buf, sizeof(buf), MSG_PEEK);
+      if (n == 0) {
+        debug("handleLeadership: peer %d closed the connection\n", i + 1);
+        continue;
+      } else if (n < 0) {
+        perror("recv");
+        exit(1);
+      }
 
       debug("handleLeadership: received message from peer: %d\n", i + 1);
 
@@ -281,6 +280,23 @@ void* handleNewView() {
   free(pendingLeadership);
 
   pendingLeadership = NULL;
+
+  return NULL;
+}
+
+void* prepareFdSet(fd_set* fdSet, int* fdMax) {
+  FD_ZERO(fdSet);
+
+  for (int i = 0; i < ctx->numPeers; i++) {
+    if (i == ctx->processId) continue;
+    if (ctx->peers[i]->alive != 1) continue;
+
+    FD_SET(ctx->peers[i]->read_socket_fd, fdSet);
+
+    if (ctx->peers[i]->read_socket_fd > *fdMax) {
+      *fdMax = ctx->peers[i]->read_socket_fd;
+    }
+  }
 
   return NULL;
 }
