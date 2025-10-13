@@ -128,7 +128,7 @@ void* handleJoin(int peerId) {
 
   char* operationTypePacket = createPacket("ADD");
   if (operationTypePacket == NULL) {
-    debug("handleNewView: Failed to create operation type packet");
+    debug("handleJoin: Failed to create operation type packet");
     return NULL;
   }
 
@@ -136,7 +136,7 @@ void* handleJoin(int peerId) {
   snprintf(reqIdStr, 32, "%d", pendingLeadership->reqId);
   char* reqIdPacket = createPacket(reqIdStr);
   if (reqIdPacket == NULL) {
-    debug("handleNewView: Failed to create request id packet");
+    debug("handleJoin: Failed to create request id packet");
     return NULL;
   }
 
@@ -144,7 +144,7 @@ void* handleJoin(int peerId) {
   snprintf(viewIdStr, 32, "%d", pendingLeadership->viewId);
   char* viewIdPacket = createPacket(viewIdStr);
   if (viewIdPacket == NULL) {
-    debug("handleNewView: Failed to create view id packet");
+    debug("handleJoin: Failed to create view id packet");
     return NULL;
   }
 
@@ -152,7 +152,7 @@ void* handleJoin(int peerId) {
   snprintf(peedIdStr, 32, "%d", pendingLeadership->peerId);
   char* peerIdPacket = createPacket(peedIdStr);
   if (peerIdPacket == NULL) {
-    debug("handleNewView: Failed to create peer id packet");
+    debug("handleJoin: Failed to create peer id packet");
     return NULL;
   }
 
@@ -208,33 +208,163 @@ void* handleOk(int peerId) {
   char* viewIdStr = receivePacket(ctx->peers[peerId]->read_socket_fd);
   int viewId = atoi(viewIdStr);
 
-  if (requestId != pendingLeadership->reqId || viewId != pendingLeadership->viewId) {
+  if (requestId != pendingLeadership->reqId) {
     debug("handleOk: received OK from peer %d for request id %d, but pending request id was %d!\n", peerId + 1, requestId, pendingLeadership->reqId);
+    return NULL;
+  }
+
+  if ((strcmp(pendingLeadership->operationType, "ADD") == 0 && viewId != pendingLeadership->viewId)
+  || (strcmp(pendingLeadership->operationType, "DEL") == 0 && viewId != ctx->viewId)
+  ) {
+    debug("handleOk: received OK from peer %d for view id %d, but pending view id was %d!\n", peerId + 1, viewId, pendingLeadership->viewId);
     return NULL;
   }
 
   pendingLeadership->okCount += 1;
   debug("handleOk: received OK from peer %d for request id %d\n", peerId + 1, pendingLeadership->reqId);
 
-  if (pendingLeadership->okCount == countMembers(ctx->view) - 1) {
-    debug("handleOk: Received OK from all other members, sending NEWVIEW\n");
-    handleNewView();
+  if (strcmp(pendingLeadership->operationType, "ADD") == 0) {
+    if (pendingLeadership->okCount == countMembers(ctx->view) - 1) {
+      debug("handleOk: Received OK from all other members, sending NEWVIEW\n");
+      handleNewView();
+    }
+  } else if (strcmp(pendingLeadership->operationType, "DEL") == 0) {
+    if (pendingLeadership->okCount == countMembers(ctx->view) - 2) {
+      debug("handleOk: Received OK from all other members, sending NEWVIEW\n");
+      handleNewView();
+    }
   }
+
+  return NULL;
+}
+
+void* handleSeparation(int peerId) {
+  if (pendingLeadership != NULL) {
+    debug("handleJoin: received DEL request while another one is pending (request id: %d)\n", pendingLeadership->reqId);
+    return NULL;
+  }
+
+  requests += 1;
+
+  debug("handleSeparation: creating pending leadership obj\n");
+
+  pendingLeadership = malloc(sizeof(struct PendingLeadership));
+
+  pendingLeadership->operationType = "DEL"; // This has the null terminator
+  pendingLeadership->reqId = requests;
+  pendingLeadership->viewId = ctx->viewId + 1;
+  pendingLeadership->peerId = peerId;
+  pendingLeadership->okCount = 0;
+
+  debug("handleSeparation: Successfully created pending leadership obj with view id: %d, peer id: %d, request id: %d, operation type: %s\n",
+    pendingLeadership->viewId,
+    pendingLeadership->peerId + 1,
+    pendingLeadership->reqId,
+    pendingLeadership->operationType
+  );
+
+  debug("handleSeparation: Creating REQ details");
+
+  char* operationTypePacket = createPacket("DEL");
+  if (operationTypePacket == NULL) {
+    debug("handleNewView: Failed to create operation type packet");
+    return NULL;
+  }
+
+  char reqIdStr[32];
+  snprintf(reqIdStr, 32, "%d", pendingLeadership->reqId);
+  char* reqIdPacket = createPacket(reqIdStr);
+  if (reqIdPacket == NULL) {
+    debug("handleSeparation: Failed to create request id packet");
+    return NULL;
+  }
+
+  char viewIdStr[32];
+  snprintf(viewIdStr, 32, "%d", ctx->viewId);
+  char* viewIdPacket = createPacket(viewIdStr);
+  if (viewIdPacket == NULL) {
+    debug("handleSeparation: Failed to create view id packet");
+    return NULL;
+  }
+
+  char peedIdStr[32];
+  snprintf(peedIdStr, 32, "%d", pendingLeadership->peerId);
+  char* peerIdPacket = createPacket(peedIdStr);
+  if (peerIdPacket == NULL) {
+    debug("handleSeparation: Failed to create peer id packet");
+    return NULL;
+  }
+
+  debug("handleSeparation: Successfully created REQ details packet\n");
+
+  char* reqPacket = createPacket("REQ");
+  int sentCount = 0;
+  for (Member* cur = ctx->view; cur != NULL; cur = cur->next) {
+    if (cur->member->id == ctx->processId) continue;
+    if (cur->member->id == pendingLeadership->peerId) continue;
+
+    int numBytesSent;
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, reqPacket, ctx->packetHeaderSize + strlen("REQ"))) < 0) {
+      debug("handleJoin: sendAll: Failed to send reqPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+      return NULL;
+    }
+
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, operationTypePacket, ctx->packetHeaderSize + strlen("DEL"))) < 0) {
+      debug("handleJoin: sendAll: Failed to send operationTypePacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+      return NULL;
+    }
+
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, reqIdPacket, strlen(reqIdPacket))) < 0) {
+      debug("handleJoin: sendAll: Failed to send reqIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+      return NULL;
+    }
+
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, viewIdPacket, strlen(viewIdPacket))) < 0) {
+      debug("handleJoin: sendAll: Failed to send viewIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+      return NULL;
+    }
+
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, peerIdPacket, strlen(peerIdPacket))) < 0) {
+      debug("handleJoin: sendAll: Failed to send peerIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+      return NULL;
+    }
+
+    sentCount += 1;
+  }
+
+  debug("handleJoin: sent REQ to %d nodes in current view\n", sentCount);
+
+  if (countMembers(ctx->view) - 1 == 1) {
+    handleNewView();
+  } // Else wait for OKs
 
   return NULL;
 }
 
 void* handleNewView() {
   debug("handleNewView: Updating view with peer %d\n", pendingLeadership->peerId + 1);
-  appendMember(&ctx->view, ctx->peers[pendingLeadership->peerId]);
-  ctx->viewId = pendingLeadership->viewId;
-  info("{peer_id:%d, view_id: %d, leader: 0, memb_list: [%s]}",
-    pendingLeadership->peerId,
-    pendingLeadership->viewId,
-    toPrintableString(ctx->view)
-  );
-  debug("handleNewView: Successfully added peer %d to view\n", pendingLeadership->peerId + 1);
-  debug("handleNewView: New view: [%s]\n", toPrintableString(ctx->view));
+
+  if (strcmp(pendingLeadership->operationType, "ADD") == 0) {
+    appendMember(&ctx->view, ctx->peers[pendingLeadership->peerId]);
+    ctx->viewId = pendingLeadership->viewId;
+    info("{peer_id:%d, view_id: %d, leader: 0, memb_list: [%s]}",
+      pendingLeadership->peerId,
+      pendingLeadership->viewId,
+      toPrintableString(ctx->view)
+    );
+    debug("handleNewView: Successfully added peer %d to view\n", pendingLeadership->peerId + 1);
+    debug("handleNewView: New view: [%s]\n", toPrintableString(ctx->view));
+  } else if (strcmp(pendingLeadership->operationType, "DEL") == 0) {
+    deleteMember(&ctx->view, pendingLeadership->peerId);
+    ctx->viewId = pendingLeadership->viewId;
+    info("{peer_id:%d, view_id: %d, leader: 0, memb_list: [%s]}",
+      pendingLeadership->peerId,
+      pendingLeadership->viewId,
+      toPrintableString(ctx->view)
+    );
+    debug("handleNewView: Successfully deleted peer %d from view\n", pendingLeadership->peerId + 1);
+    debug("handleNewView: New view: [%s]\n", toPrintableString(ctx->view));
+  }
 
   char viewIdStr[32];
   snprintf(viewIdStr, 32, "%d", pendingLeadership->viewId);

@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include <pthread.h>
+
 #include "../logger/logger.h"
 #include "../config/config.h"
 #include "../utils/utils.h"
@@ -26,6 +28,7 @@ void* handleAdd();
 void* sendOk();
 void* handleDel();
 int handleNewViewAsMember();
+void* crash(void*);
 
 void* handleMembership(void* input) {
   debug("============================================\n");
@@ -59,6 +62,16 @@ int joinGroup() {
   if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, joinPacket, ctx->packetHeaderSize + strlen("JOIN"))) < 0) {
     debug("sendAll: Failed. numBytesSent: %d\n", numBytesSent);
     return -1;
+  }
+
+  if (ctx->crashDelay != 0) {
+    debug("============================================\n");
+    debug("Starting thread to crash.\n");
+    pthread_t crashThread;
+    pthread_create(&crashThread, NULL, crash, NULL);
+    pthread_detach(crashThread);
+    debug("Successfully started thread to crash.\n");
+    debug("============================================\n\n\n\n");
   }
 
   if (numBytesSent == 0) {
@@ -165,21 +178,21 @@ void* handleReq() {
 void* handleAdd() {
   char* reqIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
   if (reqIdStr == NULL) {
-    debug("joinGroup: view id string is NULL\n");
+    debug("handleAdd: view id string is NULL\n");
     return NULL;
   }
   int reqId = atoi(reqIdStr);
 
   char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
   if (viewIdStr == NULL) {
-    debug("joinGroup: view id string is NULL\n");
+    debug("handleAdd: view id string is NULL\n");
     return NULL;
   }
   int viewId = atoi(viewIdStr);
 
   char* peerIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
   if (peerIdStr == NULL) {
-    debug("joinGroup: view id string is NULL\n");
+    debug("handleAdd: view id string is NULL\n");
     return NULL;
   }
   int peerId = atoi(peerIdStr);
@@ -243,31 +256,39 @@ void* sendOk() {
 }
 
 void* handleDel() {
-  // int netRequestId, netViewId, netPeerId;
-  // int requestId, viewId, peerId;
-  // char operationType[4];
+  char* reqIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (reqIdStr == NULL) {
+    debug("handleDel: view id string is NULL\n");
+    return NULL;
+  }
+  int reqId = atoi(reqIdStr);
 
-  // memcpy(&netRequestId, buffer + offset, sizeof(int));
-  // requestId = ntohl(netRequestId);
-  // offset += sizeof(int);
+  char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (viewIdStr == NULL) {
+    debug("handleDel: view id string is NULL\n");
+    return NULL;
+  }
+  int viewId = atoi(viewIdStr);
 
-  // memcpy(&netViewId, buffer + offset, sizeof(int));
-  // viewId = ntohl(netViewId);
-  // offset += sizeof(int);
+  char* peerIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  if (peerIdStr == NULL) {
+    debug("handleDel: view id string is NULL\n");
+    return NULL;
+  }
+  int peerId = atoi(peerIdStr);
 
-  // memcpy(&netPeerId, buffer + offset, sizeof(int));
-  // peerId = ntohl(netPeerId);
+  if (pendingMembership != NULL) {
+    debug("handleDel: There is another REQ (id: %d) pending (%s)!\n", pendingMembership->reqId, pendingMembership->operationType);
+    exit(1);
+  }
 
-  // if (pendingMembership != NULL) {
-  //   debug("handleDel: There is another REQ pending (%s)!\n", pendingMembership->operationType);
-  //   exit(1);
-  // }
+  pendingMembership = malloc(sizeof(struct PendingMembership));
+  pendingMembership->operationType= "DEL";
+  pendingMembership->reqId = reqId;
+  pendingMembership->viewId = viewId;
+  pendingMembership->peerId = peerId;
 
-  // pendingMembership = malloc(sizeof(struct PendingMembership));
-  // pendingMembership->operationType = "DEL";
-  // pendingMembership->peerId = peerId;
-  // pendingMembership->reqId = requestId;
-  // pendingMembership->viewId = viewId;
+  sendOk();
 
   return NULL;
 }
@@ -315,4 +336,10 @@ int handleNewViewAsMember() {
   pendingMembership = NULL;
 
   return joined;
+}
+
+void* crash(void* input) {
+  sleep(ctx->crashDelay);
+  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}", ctx->processId + 1, ctx->viewId, 0);
+  exit(0);
 }

@@ -7,6 +7,7 @@
 
 #include "../logger/logger.h"
 #include "../config/config.h"
+#include "../leadership/leadership.h"
 
 void* monitor(void* input) {
   int threshold = ctx->heartbeatDelay * 2;
@@ -46,6 +47,10 @@ void* monitor(void* input) {
         }
 
         ctx->peers[i]->alive = 0;
+
+        if (ctx->processId == 0) {
+          handleSeparation(ctx->peers[i]->id);
+        }
       } else {
         if (ctx->peers[i]->alive == 1) continue;
 

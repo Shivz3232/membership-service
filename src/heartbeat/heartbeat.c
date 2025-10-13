@@ -151,7 +151,7 @@ void* sendHeartbeats(void* input) {
     }
 
     if (sentCount == ctx->numPeers - 1) {
-      debug("sendHeartbeats: All heartbeats sent successfully\n");
+      // debug("sendHeartbeats: All heartbeats sent successfully\n");
     } else {
       debug("sendHeartbeats: Heartbeats sent only to %d peers\n", sentCount);
     }

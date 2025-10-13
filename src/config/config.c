@@ -51,11 +51,11 @@ void* initializeEnvVariables() {
 }
 
 void* setDefaults() {
-  ctx->cEnv = "development";
+  ctx->cEnv = "production";
   ctx->processId = -1;
   ctx->port = "3000";
   ctx->heartbeatPort = "4000";
-  ctx->heartbeatDelay = 5; // Seconds
+  ctx->heartbeatDelay = 2; // Seconds
   ctx->heartbeatMessage = "PING";
   ctx->backlog = 10;
   ctx->channelSize = 1000;
