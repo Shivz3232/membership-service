@@ -305,6 +305,12 @@ int handleNewViewAsMember() {
     appendMember(&(ctx->view), ctx->peers[memberList[i]]);
   }
 
+  info("{peer_id:%d, view_id: %d, leader: 0, memb_list: [%s]}",
+    pendingMembership->peerId,
+    pendingMembership->viewId,
+    toPrintableString(ctx->view)
+  );
+
   free(pendingMembership);
   pendingMembership = NULL;
 

@@ -229,6 +229,11 @@ void* handleNewView() {
   debug("handleNewView: Updating view with peer %d\n", pendingLeadership->peerId + 1);
   appendMember(&ctx->view, ctx->peers[pendingLeadership->peerId]);
   ctx->viewId = pendingLeadership->viewId;
+  info("{peer_id:%d, view_id: %d, leader: 0, memb_list: [%s]}",
+    pendingLeadership->peerId,
+    pendingLeadership->viewId,
+    toPrintableString(ctx->view)
+  );
   debug("handleNewView: Successfully added peer %d to view\n", pendingLeadership->peerId + 1);
   debug("handleNewView: New view: [%s]\n", toPrintableString(ctx->view));
 

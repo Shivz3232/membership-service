@@ -30,6 +30,21 @@ void* monitor(void* input) {
         if (ctx->peers[i]->alive == 0) continue;
 
         debug("monitor: Peer %d unreachable\n", i + 1);
+
+        if (i == 0) {
+          info("{peer_id:%d, view_id: %d, leader: 0, message:\"peer %d (leader) unreachable\"}\n",
+            i + 1,
+            ctx->viewId,
+            i + 1
+          );
+        } else {
+          info("{peer_id:%d, view_id: %d, leader: 0, message:\"peer %d unreachable\"}\n",
+            i + 1,
+            ctx->viewId,
+            i + 1
+          );
+        }
+
         ctx->peers[i]->alive = 0;
       } else {
         if (ctx->peers[i]->alive == 1) continue;
