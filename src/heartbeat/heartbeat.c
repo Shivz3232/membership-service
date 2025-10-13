@@ -105,6 +105,14 @@ void* listenForHeartbeats(void* input) {
       continue;
     }
 
+    time_t now = time(NULL);
+    if (now == ((time_t) - 1)) {
+      perror("time");
+      exit(1);
+    }
+
+    peer->lastSeen = now;
+
     debug("listenForHeartbeats: received hearbeat from peer %d\n", peer->id + 1);
   }
 

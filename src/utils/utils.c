@@ -321,6 +321,7 @@ void* parseHostsfile() {
 
     peer->id = ctx->numPeers;
     peer->name = strdup(line);
+    peer->alive = 0;
 
     ctx->peers[ctx->numPeers] = peer;
     populatePeerInfo(peer);
