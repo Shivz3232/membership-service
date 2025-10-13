@@ -79,7 +79,7 @@ void* listenForHeartbeats(void* input) {
 
   int heartbeatMessageSize = strlen(ctx->heartbeatMessage);
 
-  while(1) {
+  while(ctx->alive) {
     if (select(fdMax + 1, &fdSet, NULL, NULL, NULL) == -1) {
       perror("select");
       exit(4);
