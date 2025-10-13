@@ -341,5 +341,7 @@ int handleNewViewAsMember() {
 void* crash(void* input) {
   sleep(ctx->crashDelay);
   info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}", ctx->processId + 1, ctx->viewId, 0);
-  exit(0);
+  ctx->alive = 0;
+
+  return NULL;
 }

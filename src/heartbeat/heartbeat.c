@@ -121,7 +121,7 @@ void* listenForHeartbeats(void* input) {
 
 void* sendHeartbeats(void* input) {
   int heartbeatMessageSize = strlen(ctx->heartbeatMessage);
-  while (1) {
+  while (ctx->alive) {
     int sentCount = 0;
     // debug("sendHeartbeats: Sending hearbeats\n");
     for (int i = 0; i < ctx->numPeers; i++) {

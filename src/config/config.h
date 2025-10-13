@@ -7,6 +7,8 @@
 typedef struct {
   int socketFd;
 
+  int alive;
+
   Member* view;
   int viewId;
 
