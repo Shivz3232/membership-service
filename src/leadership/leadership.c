@@ -347,7 +347,7 @@ void* handleNewView() {
   if (strcmp(pendingLeadership->operationType, "ADD") == 0) {
     appendMember(&ctx->view, ctx->peers[pendingLeadership->peerId]);
     ctx->viewId = pendingLeadership->viewId;
-    info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}",
+    info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
       pendingLeadership->peerId,
       pendingLeadership->viewId,
       ctx->leaderId,
@@ -358,7 +358,7 @@ void* handleNewView() {
   } else if (strcmp(pendingLeadership->operationType, "DEL") == 0) {
     deleteMember(&ctx->view, pendingLeadership->peerId);
     ctx->viewId = pendingLeadership->viewId;
-    info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}",
+    info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
       pendingLeadership->peerId,
       pendingLeadership->viewId,
       ctx->leaderId,
@@ -412,6 +412,11 @@ void* handleNewView() {
   free(pendingLeadership);
 
   pendingLeadership = NULL;
+
+  if (ctx->leaderCrash == 1 && countMembers(ctx->view) == ctx->numPeers) {
+    debug("handleNewView: crashing leader\n");
+    ctx->alive = 0;
+  }
 
   return NULL;
 }

@@ -326,7 +326,7 @@ int handleNewViewAsMember() {
     appendMember(&(ctx->view), ctx->peers[memberList[i]]);
   }
 
-  info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}",
+  info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
     pendingMembership->peerId,
     pendingMembership->viewId,
     ctx->leaderId,
@@ -341,7 +341,7 @@ int handleNewViewAsMember() {
 
 void* crash(void* input) {
   sleep(ctx->crashDelay);
-  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}", ctx->processId + 1, ctx->viewId, ctx->leaderId);
+  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}\n", ctx->processId + 1, ctx->viewId, ctx->leaderId);
   ctx->alive = 0;
 
   return NULL;
