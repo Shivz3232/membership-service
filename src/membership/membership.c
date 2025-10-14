@@ -59,7 +59,7 @@ void* handleMembership(void* input) {
 int joinGroup() {
   char* joinPacket = createPacket("JOIN");
   int numBytesSent;
-  if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, joinPacket, ctx->packetHeaderSize + strlen("JOIN"))) < 0) {
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, joinPacket, ctx->packetHeaderSize + strlen("JOIN"))) < 0) {
     debug("sendAll: Failed. numBytesSent: %d\n", numBytesSent);
     return -1;
   }
@@ -82,7 +82,7 @@ int joinGroup() {
     debug("Requested to join successfully (sent %d bytes).\n", numBytesSent);
   }
 
-  char* newView = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* newView = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (newView == NULL) {
     debug("joinGroup: receivePacket newView Failed!\n");
     return -1;
@@ -95,14 +95,14 @@ int joinGroup() {
     debug("joinGroup: Received NEWVIEW message\n");
   }
 
-  char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* viewIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (viewIdStr == NULL) {
     debug("joinGroup: view id string is NULL\n");
     return -1;
   }
   int viewId = atoi(viewIdStr);
 
-  char* memberListStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* memberListStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (memberListStr == NULL) {
     debug("joinGroup: member lsit string is NULL\n");
     return -1;
@@ -135,8 +135,8 @@ void* listenForViewChanges() {
   FD_ZERO(&masterFdSet);
   FD_ZERO(&workingFdSet);
 
-  FD_SET(ctx->peers[0]->read_socket_fd, &masterFdSet);
-  fdMax = ctx->peers[0]->read_socket_fd;
+  FD_SET(ctx->peers[ctx->leaderId]->read_socket_fd, &masterFdSet);
+  fdMax = ctx->peers[ctx->leaderId]->read_socket_fd;
 
   while (1) {
     workingFdSet = masterFdSet;
@@ -158,7 +158,7 @@ void* listenForViewChanges() {
 }
 
 void* handleReq() {
-  char* operationType = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* operationType = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (operationType == NULL) {
     debug("handleReq: NULL operation type\n");
     return NULL;
@@ -176,21 +176,21 @@ void* handleReq() {
 }
 
 void* handleAdd() {
-  char* reqIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* reqIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (reqIdStr == NULL) {
     debug("handleAdd: view id string is NULL\n");
     return NULL;
   }
   int reqId = atoi(reqIdStr);
 
-  char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* viewIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (viewIdStr == NULL) {
     debug("handleAdd: view id string is NULL\n");
     return NULL;
   }
   int viewId = atoi(viewIdStr);
 
-  char* peerIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* peerIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (peerIdStr == NULL) {
     debug("handleAdd: view id string is NULL\n");
     return NULL;
@@ -237,17 +237,17 @@ void* sendOk() {
   }
 
   int numBytesSent;
-  if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, okPacket, ctx->packetHeaderSize + strlen("OK"))) < 0) {
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, okPacket, ctx->packetHeaderSize + strlen("OK"))) < 0) {
     debug("sendOk :sendAll: Failed to send ok packet. numBytesSent: %d\n", numBytesSent);
     return NULL;
   }
 
-  if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, reqIdPacket, strlen(reqIdPacket))) < 0) {
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, reqIdPacket, strlen(reqIdPacket))) < 0) {
     debug("sendOk :sendAll: Failed to send reqId packet. numBytesSent: %d\n", numBytesSent);
     return NULL;
   }
 
-  if ((numBytesSent = sendAll(ctx->peers[0]->write_socket_fd, viewIdPacket, strlen(viewIdPacket))) < 0) {
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, viewIdPacket, strlen(viewIdPacket))) < 0) {
     debug("sendOk :sendAll: Failed to send view id packet. numBytesSent: %d\n", numBytesSent);
     return NULL;
   }
@@ -256,21 +256,21 @@ void* sendOk() {
 }
 
 void* handleDel() {
-  char* reqIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* reqIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (reqIdStr == NULL) {
     debug("handleDel: view id string is NULL\n");
     return NULL;
   }
   int reqId = atoi(reqIdStr);
 
-  char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* viewIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (viewIdStr == NULL) {
     debug("handleDel: view id string is NULL\n");
     return NULL;
   }
   int viewId = atoi(viewIdStr);
 
-  char* peerIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* peerIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (peerIdStr == NULL) {
     debug("handleDel: view id string is NULL\n");
     return NULL;
@@ -294,14 +294,14 @@ void* handleDel() {
 }
 
 int handleNewViewAsMember() {
-  char* viewIdStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* viewIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (viewIdStr == NULL) {
     debug("handleNewViewAsMember: view id string is NULL\n");
     return -1;
   }
   int viewId = atoi(viewIdStr);
 
-  char* memberListStr = receivePacket(ctx->peers[0]->read_socket_fd);
+  char* memberListStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
   if (memberListStr == NULL) {
     debug("handleNewViewAsMember: member lsit string is NULL\n");
     return -1;
@@ -326,9 +326,10 @@ int handleNewViewAsMember() {
     appendMember(&(ctx->view), ctx->peers[memberList[i]]);
   }
 
-  info("{peer_id:%d, view_id: %d, leader: 0, memb_list: [%s]}",
+  info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}",
     pendingMembership->peerId,
     pendingMembership->viewId,
+    ctx->leaderId,
     toPrintableString(ctx->view)
   );
 
@@ -340,7 +341,7 @@ int handleNewViewAsMember() {
 
 void* crash(void* input) {
   sleep(ctx->crashDelay);
-  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}", ctx->processId + 1, ctx->viewId, 0);
+  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}", ctx->processId + 1, ctx->viewId, ctx->leaderId);
   ctx->alive = 0;
 
   return NULL;

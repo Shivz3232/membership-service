@@ -33,15 +33,17 @@ void* monitor(void* input) {
         debug("monitor: Peer %d unreachable\n", i + 1);
 
         if (i == 0) {
-          info("{peer_id:%d, view_id: %d, leader: 0, message:\"peer %d (leader) unreachable\"}\n",
+          info("{peer_id:%d, view_id: %d, leader: %d, message:\"peer %d (leader) unreachable\"}\n",
             i + 1,
             ctx->viewId,
+            ctx->leaderId,
             i + 1
           );
         } else {
-          info("{peer_id:%d, view_id: %d, leader: 0, message:\"peer %d unreachable\"}\n",
+          info("{peer_id:%d, view_id: %d, leader: %d, message:\"peer %d unreachable\"}\n",
             i + 1,
             ctx->viewId,
+            ctx->leaderId,
             i + 1
           );
         }

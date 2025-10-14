@@ -53,6 +53,7 @@ void* initializeEnvVariables() {
 void* setDefaults() {
   ctx->cEnv = "production";
   ctx->alive = 1;
+  ctx->leaderId = 0;
   ctx->processId = -1;
   ctx->port = "3000";
   ctx->heartbeatPort = "4000";

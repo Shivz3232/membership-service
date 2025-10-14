@@ -347,9 +347,10 @@ void* handleNewView() {
   if (strcmp(pendingLeadership->operationType, "ADD") == 0) {
     appendMember(&ctx->view, ctx->peers[pendingLeadership->peerId]);
     ctx->viewId = pendingLeadership->viewId;
-    info("{peer_id:%d, view_id: %d, leader: 0, memb_list: [%s]}",
+    info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}",
       pendingLeadership->peerId,
       pendingLeadership->viewId,
+      ctx->leaderId,
       toPrintableString(ctx->view)
     );
     debug("handleNewView: Successfully added peer %d to view\n", pendingLeadership->peerId + 1);
@@ -357,9 +358,10 @@ void* handleNewView() {
   } else if (strcmp(pendingLeadership->operationType, "DEL") == 0) {
     deleteMember(&ctx->view, pendingLeadership->peerId);
     ctx->viewId = pendingLeadership->viewId;
-    info("{peer_id:%d, view_id: %d, leader: 0, memb_list: [%s]}",
+    info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}",
       pendingLeadership->peerId,
       pendingLeadership->viewId,
+      ctx->leaderId,
       toPrintableString(ctx->view)
     );
     debug("handleNewView: Successfully deleted peer %d from view\n", pendingLeadership->peerId + 1);

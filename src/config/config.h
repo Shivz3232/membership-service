@@ -9,6 +9,7 @@ typedef struct {
 
   int alive;
 
+  int leaderId;
   Member* view;
   int viewId;
 
