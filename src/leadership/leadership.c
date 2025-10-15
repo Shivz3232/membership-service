@@ -461,6 +461,8 @@ void* prepareFdSet(fd_set* fdSet, int* fdMax) {
 }
 
 void* takeOverLeadership() {
+  debug("takeOverLeadership: Started\n");
+
   ctx->takeOverLeadership = 0;
 
   if (pendingLeadership != NULL) {
@@ -469,8 +471,11 @@ void* takeOverLeadership() {
   }
 
   deleteMember(&ctx->view, ctx->leaderId - 1);
+  debug("takeOverLeadership: Removed old leader from view\n");
 
+  debug("takeOverLeadership: sending new leader\n");
   sendNewLeader();
+  debug("takeOverLeadership: sent new leader\n");
 
   fd_set fdSet;
   int fdMax = -1;
@@ -484,14 +489,20 @@ void* takeOverLeadership() {
     remainingPeersCount += 1;
   }
 
+  debug("takeOverLeadership: Remaing peers count: %d\n", remainingPeersCount);
+
   struct PendingRequest** pendingRequests = malloc(sizeof(struct PendingRequest*) * remainingPeersCount);
   int pendingRequestsCount = 0;
   for (Member* cur = ctx->view; cur != NULL; cur = cur->next) {
     if (cur->member->id == ctx->leaderId - 1) continue;
     if (cur->member->id == ctx->processId) continue;
 
+    debug("takeOverLeadership: Handling new leader response from peer %d\n", cur->member->id + 1);
     handleNewLeaderResponse(cur->member, pendingRequests, &pendingRequestsCount);
+    debug("takeOverLeadership: Succesfully handled new leader response from peer %d\n", cur->member->id + 1);
   }
+
+  debug("takeOverLeadership: Pending requests count: %d\n", pendingRequestsCount);
 
   if (pendingRequestsCount == 0) {
     return NULL;
@@ -517,12 +528,23 @@ void* takeOverLeadership() {
 
   pendingLeadership->operationType = strdup(pendingRequests[0]->operationType);
   pendingLeadership->reqId = pendingRequests[0]->reqId;
-  pendingLeadership->viewId = pendingRequests[0]->viewId;
+  pendingLeadership->viewId = ctx->viewId + 1;
   pendingLeadership->peerId = pendingRequests[0]->peerId;
   pendingLeadership->okCount = 0;
 
-  handleNewView();
+  debug("takeOverLeadership: Successfully created pending leadership obj with view id: %d, peer id: %d, request id: %d, operation type: %s\n",
+    pendingLeadership->viewId,
+    pendingLeadership->peerId + 1,
+    pendingLeadership->reqId,
+    pendingLeadership->operationType
+  );
 
+
+  debug("takeOverLeadership: Handling new view\n");
+  handleNewView();
+  debug("takeOverLeadership: Successfully handled new view\n");
+
+  debug("takeOverLeadership: Successful\n");
   return NULL;
 }
 
