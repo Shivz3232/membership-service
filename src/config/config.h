@@ -11,6 +11,7 @@ typedef struct {
 
   int leaderId;
   int takeOverLeadership;
+  int crashLeaderWithNothing;
   Member* view;
   int viewId;
 

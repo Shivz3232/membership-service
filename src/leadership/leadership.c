@@ -613,7 +613,7 @@ void* handleNewLeaderResponse(Peer* peer, struct PendingRequest** pendingRequest
 }
 
 void* crashLeader() {
-  if (1) {
+  if (ctx->crashLeaderWithNothing == 0) {
     if (pendingLeadership != NULL) {
       info("crashLeader: received DEL request while another one is pending (request id: %d)\n", pendingLeadership->reqId);
       exit(1);
