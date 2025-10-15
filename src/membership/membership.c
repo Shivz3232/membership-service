@@ -386,7 +386,6 @@ void* handleNewLeader() {
   }
 
   sendPendingMembership();
-  info("handleNewLeader: sent pending membership to leader\n");
 
   return NULL;
 }

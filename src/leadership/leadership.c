@@ -34,6 +34,7 @@ void* prepareFdSet(fd_set*, int*);
 void* handleNewLeaderResponse(Peer* peer, struct PendingRequest** pendingRequests, int* pendingRequestsCount);
 void* sendNewLeader();
 void* takeOverLeadership();
+void* crashLeader();
 
 struct PendingLeadership* pendingLeadership = NULL;
 int requests = 0;
@@ -436,9 +437,7 @@ void* handleNewView() {
   pendingLeadership = NULL;
 
   if (ctx->leaderCrash == 1 && countMembers(ctx->view) == ctx->numPeers) {
-    debug("handleNewView: crashing leader\n");
-    info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}\n", ctx->processId + 1, ctx->viewId, ctx->leaderId);
-    ctx->alive = 0;
+    crashLeader();
   }
 
   return NULL;
@@ -464,14 +463,12 @@ void* prepareFdSet(fd_set* fdSet, int* fdMax) {
 void* takeOverLeadership() {
   ctx->takeOverLeadership = 0;
 
-  info("takingOverLeadership");
   if (pendingLeadership != NULL) {
     info("takeOverLeadership: There is a pending leadership operation\n");
     exit(1);
   }
 
-  deleteMember(&ctx->view, ctx->leaderId);
-  info("takeOverLeadership: removed old leader from view\n");
+  deleteMember(&ctx->view, ctx->leaderId - 1);
 
   sendNewLeader();
 
@@ -493,10 +490,8 @@ void* takeOverLeadership() {
     if (cur->member->id == ctx->leaderId - 1) continue;
     if (cur->member->id == ctx->processId) continue;
 
-    info("takeOverLeadership: handling new leader response from peer %d\n", cur->member->id + 1);
     handleNewLeaderResponse(cur->member, pendingRequests, &pendingRequestsCount);
   }
-  info("takeOverLeadership: handled new leader from all peers\n");
 
   if (pendingRequestsCount == 0) {
     return NULL;
@@ -525,8 +520,6 @@ void* takeOverLeadership() {
   pendingLeadership->viewId = pendingRequests[0]->viewId;
   pendingLeadership->peerId = pendingRequests[0]->peerId;
   pendingLeadership->okCount = 0;
-
-  info("takeOverLeadership: handling new view\n");
 
   handleNewView();
 
@@ -615,6 +608,111 @@ void* handleNewLeaderResponse(Peer* peer, struct PendingRequest** pendingRequest
   pendingRequests[*pendingRequestsCount - 1]->reqId = reqId;
   pendingRequests[*pendingRequestsCount - 1]->viewId = viewId;
   pendingRequests[*pendingRequestsCount - 1]->peerId = peerId;
+
+  return NULL;
+}
+
+void* crashLeader() {
+  if (1) {
+    if (pendingLeadership != NULL) {
+      info("crashLeader: received DEL request while another one is pending (request id: %d)\n", pendingLeadership->reqId);
+      exit(1);
+    }
+
+    requests += 1;
+
+    debug("crashLeader: creating pending leadership obj\n");
+
+    pendingLeadership = malloc(sizeof(struct PendingLeadership));
+
+    pendingLeadership->operationType = "DEL"; // This has the null terminator
+    pendingLeadership->reqId = requests;
+    pendingLeadership->viewId = ctx->viewId + 1;
+    pendingLeadership->peerId = ctx->peers[ctx->numPeers - 1]->id; // Try to del the last peer
+    pendingLeadership->okCount = 0;
+
+    debug("crashLeader: Successfully created pending leadership obj with view id: %d, peer id: %d, request id: %d, operation type: %s\n",
+      pendingLeadership->viewId,
+      pendingLeadership->peerId + 1,
+      pendingLeadership->reqId,
+      pendingLeadership->operationType
+    );
+
+    debug("crashLeader: Creating REQ details");
+
+    char* operationTypePacket = createPacket("DEL");
+    if (operationTypePacket == NULL) {
+      debug("crashLeader: Failed to create operation type packet");
+      return NULL;
+    }
+
+    char reqIdStr[32];
+    snprintf(reqIdStr, 32, "%d", pendingLeadership->reqId);
+    char* reqIdPacket = createPacket(reqIdStr);
+    if (reqIdPacket == NULL) {
+      debug("crashLeader: Failed to create request id packet");
+      return NULL;
+    }
+
+    char viewIdStr[32];
+    snprintf(viewIdStr, 32, "%d", ctx->viewId);
+    char* viewIdPacket = createPacket(viewIdStr);
+    if (viewIdPacket == NULL) {
+      debug("crashLeader: Failed to create view id packet");
+      return NULL;
+    }
+
+    char peedIdStr[32];
+    snprintf(peedIdStr, 32, "%d", pendingLeadership->peerId);
+    char* peerIdPacket = createPacket(peedIdStr);
+    if (peerIdPacket == NULL) {
+      debug("crashLeader: Failed to create peer id packet");
+      return NULL;
+    }
+
+    debug("crashLeader: Successfully created REQ details packet\n");
+
+    char* reqPacket = createPacket("REQ");
+    int sentCount = 0;
+    for (Member* cur = ctx->view; cur != NULL; cur = cur->next) {
+      if (cur->member->id == ctx->processId) continue;
+      if (cur->member->id == ctx->leaderId + 1) continue; // Do not send it to the next leader.
+      if (cur->member->id == pendingLeadership->peerId) continue;
+
+      int numBytesSent;
+      if ((numBytesSent = sendAll(cur->member->write_socket_fd, reqPacket, ctx->packetHeaderSize + strlen("REQ"))) < 0) {
+        debug("crashLeader: sendAll: Failed to send reqPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+        return NULL;
+      }
+
+      if ((numBytesSent = sendAll(cur->member->write_socket_fd, operationTypePacket, ctx->packetHeaderSize + strlen("DEL"))) < 0) {
+        debug("crashLeader: sendAll: Failed to send operationTypePacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+        return NULL;
+      }
+
+      if ((numBytesSent = sendAll(cur->member->write_socket_fd, reqIdPacket, strlen(reqIdPacket))) < 0) {
+        debug("crashLeader: sendAll: Failed to send reqIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+        return NULL;
+      }
+
+      if ((numBytesSent = sendAll(cur->member->write_socket_fd, viewIdPacket, strlen(viewIdPacket))) < 0) {
+        debug("crashLeader: sendAll: Failed to send viewIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+        return NULL;
+      }
+
+      if ((numBytesSent = sendAll(cur->member->write_socket_fd, peerIdPacket, strlen(peerIdPacket))) < 0) {
+        debug("crashLeader: sendAll: Failed to send peerIdPacket to peer %d. numBytesSent: %d\n", cur->member->id + 1, numBytesSent);
+        return NULL;
+      }
+
+      sentCount += 1;
+    }
+
+    debug("crashLeader: sent DEL REQ to all members except next leader, sent count: %d\n", sentCount);
+  }
+
+  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}\n", ctx->processId + 1, ctx->viewId, ctx->leaderId);
+  ctx->alive = 0;
 
   return NULL;
 }
