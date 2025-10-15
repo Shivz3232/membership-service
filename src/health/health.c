@@ -36,7 +36,7 @@ void* monitor(void* input) {
           info("{peer_id:%d, view_id: %d, leader: %d, message:\"peer %d (leader) unreachable\"}\n",
             i + 1,
             ctx->viewId,
-            ctx->leaderId,
+            ctx->leaderId + 1,
             i + 1
           );
 
@@ -48,7 +48,7 @@ void* monitor(void* input) {
           info("{peer_id:%d, view_id: %d, leader: %d, message:\"peer %d unreachable\"}\n",
             i + 1,
             ctx->viewId,
-            ctx->leaderId,
+            ctx->leaderId + 1,
             i + 1
           );
         }

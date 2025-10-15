@@ -133,7 +133,7 @@ int joinGroup() {
   info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
     ctx->processId,
     ctx->viewId,
-    ctx->leaderId,
+    ctx->leaderId + 1,
     toPrintableString(ctx->view)
   );
 
@@ -349,7 +349,7 @@ int handleNewViewAsMember() {
   info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
     pendingMembership->peerId,
     ctx->viewId,
-    ctx->leaderId,
+    ctx->leaderId + 1,
     toPrintableString(ctx->view)
   );
 
@@ -463,7 +463,7 @@ void* sendPendingMembership() {
 
 void* crash(void* input) {
   sleep(ctx->crashDelay);
-  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}\n", ctx->processId + 1, ctx->viewId, ctx->leaderId);
+  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}\n", ctx->processId + 1, ctx->viewId, ctx->leaderId + 1);
   ctx->alive = 0;
 
   return NULL;

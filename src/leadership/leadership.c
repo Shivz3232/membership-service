@@ -50,7 +50,7 @@ void* handleLeadership(void* input) {
     info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
       ctx->processId + 1,
       ctx->viewId,
-      ctx->leaderId,
+      ctx->leaderId + 1,
       toPrintableString(ctx->view)
     );
     debug("Successfully added myself to the view\n");
@@ -373,7 +373,7 @@ void* handleNewView() {
     info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
       pendingLeadership->peerId,
       pendingLeadership->viewId,
-      ctx->leaderId,
+      ctx->leaderId + 1,
       toPrintableString(ctx->view)
     );
     debug("handleNewView: Successfully added peer %d to view\n", pendingLeadership->peerId + 1);
@@ -384,7 +384,7 @@ void* handleNewView() {
     info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
       pendingLeadership->peerId,
       pendingLeadership->viewId,
-      ctx->leaderId,
+      ctx->leaderId + 1,
       toPrintableString(ctx->view)
     );
     debug("handleNewView: Successfully deleted peer %d from view\n", pendingLeadership->peerId + 1);
@@ -711,7 +711,7 @@ void* crashLeader() {
     debug("crashLeader: sent DEL REQ to all members except next leader, sent count: %d\n", sentCount);
   }
 
-  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}\n", ctx->processId + 1, ctx->viewId, ctx->leaderId);
+  info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}\n", ctx->processId + 1, ctx->viewId, ctx->leaderId + 1);
   ctx->alive = 0;
 
   return NULL;
