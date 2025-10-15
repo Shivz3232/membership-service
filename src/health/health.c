@@ -32,13 +32,18 @@ void* monitor(void* input) {
 
         debug("monitor: Peer %d unreachable\n", i + 1);
 
-        if (i == 0) {
+        if (i == ctx->leaderId) {
           info("{peer_id:%d, view_id: %d, leader: %d, message:\"peer %d (leader) unreachable\"}\n",
             i + 1,
             ctx->viewId,
             ctx->leaderId,
             i + 1
           );
+
+          if (ctx->processId == ctx->leaderId + 1) {
+            ctx->takeOverLeadership = 1;
+          }
+          ctx->leaderId += 1;
         } else {
           info("{peer_id:%d, view_id: %d, leader: %d, message:\"peer %d unreachable\"}\n",
             i + 1,
@@ -50,7 +55,7 @@ void* monitor(void* input) {
 
         ctx->peers[i]->alive = 0;
 
-        if (ctx->processId == 0) {
+        if (ctx->processId == ctx->leaderId && ctx->takeOverLeadership != 1 && ctx->alive == 1) {
           handleSeparation(ctx->peers[i]->id);
         }
       } else {
