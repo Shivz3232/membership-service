@@ -87,6 +87,7 @@ void* handleLeadership(void* input) {
         debug("handleLeadership: peer %d closed the connection\n", i + 1);
         continue;
       } else if (n < 0) {
+        debug("handleLeadership: Failed to MSG_PEEK peer %d read socket\n", ctx->peers[i]->id + 1);
         perror("recv");
         exit(1);
       }
