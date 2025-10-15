@@ -29,6 +29,9 @@ void* sendOk();
 void* handleDel();
 int handleNewViewAsMember();
 void* crash(void*);
+void* handleNewLeader();
+void* sendNothing();
+void* sendPendingMembership();
 
 void* handleMembership(void* input) {
   debug("============================================\n");
@@ -125,36 +128,52 @@ int joinGroup() {
     appendMember(&(ctx->view), ctx->peers[memberList[i]]);
   }
 
+  ctx->viewId = viewId;
+
+  info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
+    ctx->processId,
+    ctx->viewId,
+    ctx->leaderId,
+    toPrintableString(ctx->view)
+  );
+
   return joined;
 }
 
 void* listenForViewChanges() {
-  fd_set masterFdSet, workingFdSet;
-  int fdMax = -1;
+  fd_set masterFdSet;
 
-  FD_ZERO(&masterFdSet);
-  FD_ZERO(&workingFdSet);
+  struct timeval timeout;
+  timeout.tv_sec = 1;
+  timeout.tv_usec = 0;
 
-  FD_SET(ctx->peers[ctx->leaderId]->read_socket_fd, &masterFdSet);
-  fdMax = ctx->peers[ctx->leaderId]->read_socket_fd;
-
-  while (1) {
-    workingFdSet = masterFdSet;
-    if (select(fdMax + 1, &workingFdSet, NULL, NULL, NULL) == -1) {
+  while (ctx->leaderId != ctx->processId) {
+    FD_ZERO(&masterFdSet);
+    FD_SET(ctx->peers[ctx->leaderId]->read_socket_fd, &masterFdSet);
+    int result = select(ctx->peers[ctx->leaderId]->read_socket_fd + 1, &masterFdSet, NULL, NULL, &timeout);
+    if (result == -1) {
       perror("select");
       exit(4);
+    } else if (result == 0) {
+      continue;
     }
 
-    char* message = receivePacket(ctx->peers[0]->read_socket_fd);
+    char* message = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
 
     if (strcmp(message, "REQ") == 0) {
       handleReq();
     } else if (strcmp(message, "NEWVIEW") == 0) {
       handleNewViewAsMember();
+    } else if (strcmp(message, "NEWLEADER") == 0) {
+      handleNewLeader();
     } else {
-      debug("listenForViewChanges: Received unknown message \"%s\" from leader\n", message);
+      info("listenForViewChanges: Received unknown message \"%s\" from leader\n", message);
     }
+
+    free(message);
   }
+
+  return NULL;
 }
 
 void* handleReq() {
@@ -315,6 +334,7 @@ int handleNewViewAsMember() {
 
   debug("handleNewViewAsMember: parsed member string, num members: %d\n", numMembers);
 
+  ctx->viewId = viewId;
   ctx->view = NULL;
 
   int joined = 0;
@@ -328,7 +348,7 @@ int handleNewViewAsMember() {
 
   info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
     pendingMembership->peerId,
-    pendingMembership->viewId,
+    ctx->viewId,
     ctx->leaderId,
     toPrintableString(ctx->view)
   );
@@ -337,6 +357,109 @@ int handleNewViewAsMember() {
   pendingMembership = NULL;
 
   return joined;
+}
+
+void* handleNewLeader() {
+  char* reqIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
+  if (reqIdStr == NULL) {
+    debug("handleAdd: req id string is NULL\n");
+    return NULL;
+  }
+  int reqId = atoi(reqIdStr);
+
+  char* viewIdStr = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
+  if (viewIdStr == NULL) {
+    debug("handleAdd: view id string is NULL\n");
+    return NULL;
+  }
+  int viewId = atoi(viewIdStr);
+
+  if (ctx->viewId != viewId) {
+    info("handleNewLeader: New leader in a different (%d) view. Mine: %d\n", viewId, ctx->viewId);
+    exit(1);
+  }
+
+  if (pendingMembership == NULL) {
+    sendNothing();
+    info("handleNewLeader: sent nothing to leader\n");
+    return NULL;
+  }
+
+  sendPendingMembership();
+  info("handleNewLeader: sent pending membership to leader\n");
+
+  return NULL;
+}
+
+void* sendNothing() {
+  char* nothingPacket = createPacket("NOTHING");
+  if (nothingPacket == NULL) {
+    info("sendNothing: nothingPacket is NULL\n");
+    return NULL;
+  }
+
+  int numBytesSent;
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, nothingPacket, ctx->packetHeaderSize + strlen("NOTHING"))) < 0) {
+    info("sendNothing :sendAll: Failed to send nothing packet. numBytesSent: %d\n", numBytesSent);
+    return NULL;
+  }
+
+  return NULL;
+}
+
+void* sendPendingMembership() {
+  char* operationTypePacket = createPacket(pendingMembership->operationType);
+  if (operationTypePacket == NULL) {
+    debug("sendPendingMembership: Failed to create operation type packet");
+    return NULL;
+  }
+
+  char reqIdStr[32];
+  snprintf(reqIdStr, 32, "%d", pendingMembership->reqId);
+  char* reqIdPacket = createPacket(reqIdStr);
+  if (reqIdPacket == NULL) {
+    debug("sendPendingMembership: Failed to create request id packet");
+    return NULL;
+  }
+
+  char viewIdStr[32];
+  snprintf(viewIdStr, 32, "%d", pendingMembership->viewId);
+  char* viewIdPacket = createPacket(viewIdStr);
+  if (viewIdPacket == NULL) {
+    debug("sendPendingMembership: Failed to create view id packet");
+    return NULL;
+  }
+
+  char peedIdStr[32];
+  snprintf(peedIdStr, 32, "%d", pendingMembership->peerId);
+  char* peerIdPacket = createPacket(peedIdStr);
+  if (peerIdPacket == NULL) {
+    debug("sendPendingMembership: Failed to create peer id packet");
+    return NULL;
+  }
+
+  int numBytesSent;
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, operationTypePacket, strlen(operationTypePacket))) < 0) {
+    debug("sendPendingMembership: sendAll: Failed to send operationTypePacket to leader. numBytesSent: %d\n", numBytesSent);
+    return NULL;
+  }
+
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, reqIdPacket, strlen(reqIdPacket))) < 0) {
+    debug("sendPendingMembership: sendAll: Failed to send reqIdPacket to leader. numBytesSent: %d\n", numBytesSent);
+    return NULL;
+  }
+
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, viewIdPacket, strlen(viewIdPacket))) < 0) {
+    debug("sendPendingMembership: sendAll: Failed to send viewIdPacket to leader. numBytesSent: %d\n", numBytesSent);
+    return NULL;
+  }
+
+  if ((numBytesSent = sendAll(ctx->peers[ctx->leaderId]->write_socket_fd, peerIdPacket, strlen(peerIdPacket))) < 0) {
+    debug("sendPendingMembership: sendAll: Failed to send peerIdPacket to leader. numBytesSent: %d\n", numBytesSent);
+    return NULL;
+  }
+
+  return NULL;
 }
 
 void* crash(void* input) {

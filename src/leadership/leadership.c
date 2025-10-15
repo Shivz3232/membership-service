@@ -20,20 +20,41 @@ struct PendingLeadership {
   int okCount;
 };
 
+struct PendingRequest {
+  char* operationType;
+  int viewId;
+  int peerId;
+  int reqId;
+};
+
 void* handleJoin(int);
 void* handleOk(int);
 void* handleNewView();
 void* prepareFdSet(fd_set*, int*);
+void* handleNewLeaderResponse(Peer* peer, struct PendingRequest** pendingRequests, int* pendingRequestsCount);
+void* sendNewLeader();
+void* takeOverLeadership();
 
 struct PendingLeadership* pendingLeadership = NULL;
 int requests = 0;
 
 void* handleLeadership(void* input) {
-  debug("============================================\n");
-  debug("Adding myself to view\n");
-  appendMember(&(ctx->view), ctx->peers[ctx->processId]);
-  debug("Successfully added myself to the view\n");
-  debug("============================================\n\n\n\n");
+  if (ctx->takeOverLeadership) {
+    takeOverLeadership();
+  } else {
+    debug("============================================\n");
+    debug("Adding myself to view\n");
+    appendMember(&(ctx->view), ctx->peers[ctx->processId]);
+    ctx->viewId += 1;
+    info("{peer_id:%d, view_id: %d, leader: %d, memb_list: [%s]}\n",
+      ctx->processId + 1,
+      ctx->viewId,
+      ctx->leaderId,
+      toPrintableString(ctx->view)
+    );
+    debug("Successfully added myself to the view\n");
+    debug("============================================\n\n\n\n");
+  }
 
   fd_set masterFdSet;
   int fdMax = -1;
@@ -56,6 +77,7 @@ void* handleLeadership(void* input) {
 
     for (int i = 0; i < ctx->numPeers; i++) {
       if (i == ctx->processId) continue;
+      if (ctx->peers[i]->alive == 0) continue;
       if (FD_ISSET(ctx->peers[i]->read_socket_fd, &masterFdSet) != 1) continue;
 
       char buf[1];
@@ -415,6 +437,7 @@ void* handleNewView() {
 
   if (ctx->leaderCrash == 1 && countMembers(ctx->view) == ctx->numPeers) {
     debug("handleNewView: crashing leader\n");
+    info("{peer_id:%d, view_id: %d, leader: %d, message:\"crashing\"}\n", ctx->processId + 1, ctx->viewId, ctx->leaderId);
     ctx->alive = 0;
   }
 
@@ -434,6 +457,164 @@ void* prepareFdSet(fd_set* fdSet, int* fdMax) {
       *fdMax = ctx->peers[i]->read_socket_fd;
     }
   }
+
+  return NULL;
+}
+
+void* takeOverLeadership() {
+  ctx->takeOverLeadership = 0;
+
+  info("takingOverLeadership");
+  if (pendingLeadership != NULL) {
+    info("takeOverLeadership: There is a pending leadership operation\n");
+    exit(1);
+  }
+
+  deleteMember(&ctx->view, ctx->leaderId);
+  info("takeOverLeadership: removed old leader from view\n");
+
+  sendNewLeader();
+
+  fd_set fdSet;
+  int fdMax = -1;
+  FD_ZERO(&fdSet);
+
+  int remainingPeersCount = 0;
+  for (Member* cur = ctx->view; cur != NULL; cur = cur->next) {
+    if (cur->member->id == ctx->leaderId - 1) continue;
+    if (cur->member->id == ctx->processId) continue;
+
+    remainingPeersCount += 1;
+  }
+
+  struct PendingRequest** pendingRequests = malloc(sizeof(struct PendingRequest*) * remainingPeersCount);
+  int pendingRequestsCount = 0;
+  for (Member* cur = ctx->view; cur != NULL; cur = cur->next) {
+    if (cur->member->id == ctx->leaderId - 1) continue;
+    if (cur->member->id == ctx->processId) continue;
+
+    info("takeOverLeadership: handling new leader response from peer %d\n", cur->member->id + 1);
+    handleNewLeaderResponse(cur->member, pendingRequests, &pendingRequestsCount);
+  }
+  info("takeOverLeadership: handled new leader from all peers\n");
+
+  if (pendingRequestsCount == 0) {
+    return NULL;
+  }
+
+  for (int i = 1; i < pendingRequestsCount; i++) {
+    if (pendingRequests[i]->reqId != pendingRequests[0]->reqId) {
+      info("takeOverLeadership: Multiple pending requests found!\n");
+      exit(1);
+    }
+  }
+
+  if (strcmp(pendingRequests[0]->operationType, "ADD") == 0) {
+    appendMember(&ctx->view, ctx->peers[pendingRequests[0]->peerId]);
+  } else if (strcmp(pendingRequests[0]->operationType, "DEL") == 0) {
+    deleteMember(&ctx->view, pendingRequests[0]->peerId);
+  } else {
+    info("takeOverLeadership: unknown operation type found\n");
+    exit(1);
+  }
+
+  pendingLeadership = malloc(sizeof(struct PendingLeadership));
+
+  pendingLeadership->operationType = strdup(pendingRequests[0]->operationType);
+  pendingLeadership->reqId = pendingRequests[0]->reqId;
+  pendingLeadership->viewId = pendingRequests[0]->viewId;
+  pendingLeadership->peerId = pendingRequests[0]->peerId;
+  pendingLeadership->okCount = 0;
+
+  info("takeOverLeadership: handling new view\n");
+
+  handleNewView();
+
+  return NULL;
+}
+
+void* sendNewLeader() {
+  char* newLeaderPacket = createPacket("NEWLEADER");
+
+  char reqIdStr[32];
+  snprintf(reqIdStr, 32, "%d", ++requests);
+  char* reqIdPacket = createPacket(reqIdStr);
+  if (reqIdPacket == NULL) {
+    debug("sendNewLeader: Failed to create request id packet");
+    return NULL;
+  }
+
+  char viewIdStr[32];
+  snprintf(viewIdStr, 32, "%d", ctx->viewId);
+  char* viewIdPacket = createPacket(viewIdStr);
+  if (viewIdPacket == NULL) {
+    debug("sendNewLeader: Failed to create view id packet");
+    return NULL;
+  }
+
+  for (Member* cur = ctx->view; cur != NULL; cur = cur->next) {
+    if (cur->member->id == ctx->leaderId - 1) continue;
+    if (cur->member->id == ctx->processId) continue;
+
+    int numBytesSent;
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, newLeaderPacket, ctx->packetHeaderSize + strlen("NEWLEADER"))) < 0) {
+      info("sendNewLeader: sendAll: Failed to send newLeaderPacket. numBytesSent: %d\n", numBytesSent);
+      return NULL;
+    }
+
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, reqIdPacket, strlen(reqIdPacket))) < 0) {
+      info("sendNewLeader: sendAll: Failed to send reqIdPacket. numBytesSent: %d\n", numBytesSent);
+      return NULL;
+    }
+
+    if ((numBytesSent = sendAll(cur->member->write_socket_fd, viewIdPacket, strlen(viewIdPacket))) < 0) {
+      info("sendNewLeader: sendAll: Failed to send viewIdPacket. numBytesSent: %d\n", numBytesSent);
+      return NULL;
+    }
+  }
+
+  return NULL;
+}
+
+void* handleNewLeaderResponse(Peer* peer, struct PendingRequest** pendingRequests, int* pendingRequestsCount) {
+  char* operationType = receivePacket(peer->read_socket_fd);
+  if (operationType == NULL) {
+    info("handleNewLeaderResponse: NULL operation type\n");
+    return NULL;
+  }
+
+  if (strcmp(operationType, "NOTHING") == 0) {
+    return NULL;
+  }
+
+  *pendingRequestsCount += 1;
+
+  char* reqIdStr = receivePacket(peer->read_socket_fd);
+  if (reqIdStr == NULL) {
+    info("handleNewLeaderResponse: view id string is NULL\n");
+    return NULL;
+  }
+  int reqId = atoi(reqIdStr);
+
+  char* viewIdStr = receivePacket(peer->read_socket_fd);
+  if (viewIdStr == NULL) {
+    info("handleNewLeaderResponse: view id string is NULL\n");
+    return NULL;
+  }
+  int viewId = atoi(viewIdStr);
+
+  char* peerIdStr = receivePacket(peer->read_socket_fd);
+  if (peerIdStr == NULL) {
+    info("handleNewLeaderResponse: view id string is NULL\n");
+    return NULL;
+  }
+  int peerId = atoi(peerIdStr);
+
+  pendingRequests[*pendingRequestsCount - 1] = malloc(sizeof(struct PendingRequest));
+  pendingRequests[*pendingRequestsCount - 1]->operationType = strdup(operationType);
+  pendingRequests[*pendingRequestsCount - 1]->reqId = reqId;
+  pendingRequests[*pendingRequestsCount - 1]->viewId = viewId;
+  pendingRequests[*pendingRequestsCount - 1]->peerId = peerId;
 
   return NULL;
 }

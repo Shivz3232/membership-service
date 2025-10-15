@@ -126,18 +126,20 @@ int main(int argc, char const* argv[]) {
 
   info("READY! Establishied inbound and outbound connections with all peers\n");
 
-  if (ctx->processId == 0) {
-    debug("============================================\n");
-    debug("Handling Leadership\n");
-    handleLeadership(NULL);
-    debug("Successfully started handle leadership\n");
-    debug("============================================\n\n\n\n");
-  } else {
-    debug("============================================\n");
-    debug("Handling Membership\n");
-    handleMembership(NULL);
-    debug("Successfully started handle Membership\n");
-    debug("============================================\n\n\n\n");
+  while (1) {
+    if (ctx->processId == ctx->leaderId) {
+      debug("============================================\n");
+      debug("Handling Leadership\n");
+      handleLeadership(NULL);
+      debug("Successfully started handle leadership\n");
+      debug("============================================\n\n\n\n");
+    } else {
+      debug("============================================\n");
+      debug("Handling Membership\n");
+      handleMembership(NULL);
+      debug("Successfully started handle Membership\n");
+      debug("============================================\n\n\n\n");
+    }
   }
 
   debug("============================================\n");
