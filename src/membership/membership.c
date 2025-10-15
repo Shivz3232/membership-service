@@ -158,6 +158,8 @@ void* listenForViewChanges() {
       continue;
     }
 
+    if (ctx->leaderId == ctx->processId) break;
+
     char* message = receivePacket(ctx->peers[ctx->leaderId]->read_socket_fd);
 
     if (strcmp(message, "REQ") == 0) {
@@ -227,7 +229,16 @@ void* handleAdd() {
   pendingMembership->viewId = viewId;
   pendingMembership->peerId = peerId;
 
+  debug("handleAdd: Successfully created pending membership obj with view id: %d, peer id: %d, request id: %d, operation type: %s\n",
+    pendingMembership->viewId,
+    pendingMembership->peerId + 1,
+    pendingMembership->reqId,
+    pendingMembership->operationType
+  );
+
+  debug("handleAdd: Sending OK to leader %d\n", ctx->leaderId + 1);
   sendOk();
+  debug("handleAdd: Successfully sent OK to leader %d\n", ctx->leaderId + 1);
 
   return NULL;
 }
@@ -307,7 +318,16 @@ void* handleDel() {
   pendingMembership->viewId = viewId;
   pendingMembership->peerId = peerId;
 
+  debug("handleDel: Successfully created pending membership obj with view id: %d, peer id: %d, request id: %d, operation type: %s\n",
+    pendingMembership->viewId,
+    pendingMembership->peerId + 1,
+    pendingMembership->reqId,
+    pendingMembership->operationType
+  );
+
+  debug("handleDel: Sending OK to leader %d\n", ctx->leaderId + 1);
   sendOk();
+  debug("handleDel: Successfully sent OK to leader %d\n", ctx->leaderId + 1);
 
   return NULL;
 }
